@@ -1,4 +1,4 @@
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps, finisherDe, NOMS_MUSCLES, MUSCLES } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps, finisherDe, NOMS_MUSCLES, MUSCLES, FICHES, DOULEURS, SANS_SAUT } from './programme.js';
 import {
   etapesSeance, statsSemaine, prochaineSeance, peutMonter, finirSeance,
   changerNiveau, planningSemaine, changerJour, statsHistorique,
@@ -8,12 +8,16 @@ import {
   remplacer, appliquerRemplacements, xpTotal, xpSeance, rangDe, calendrier,
   calories, poidsActuel, conseilRepos, ajouterMesure, donnerEffort,
   semaineRecup, alleger, enregistrerFinisher, meilleurFinisher, debutSemaine, CYCLE_RECUP,
+  niveauDepuisTest, progressionExos, appliquerBonusExo, compterMuscles, musclesSemaine,
+  bilans, progressionObjectif, ajouterObjectif, supprimerObjectif, TYPES_OBJECTIF,
+  DEFIS, cibleDefi, jourDefi, validerDefi, DUREE_DEFI, repriseValide,
   SEANCES_POUR_MONTER, SEANCES_PAR_SEMAINE, NIVEAU_MAX,
 } from './logique.js';
 import { charger, sauver } from './stockage.js';
 import * as notifs from './notifs.js';
 import { figure } from './figures.js';
 import * as voix from './voix.js';
+import { carteMuscles } from './corps.js';
 
 const app = document.getElementById('app');
 const nav = document.getElementById('nav');
@@ -31,7 +35,7 @@ const ONGLETS = [['accueil', 'Accueil'], ['planning', 'Planning'], ['progres', '
 
 // ---------- Utilitaires ----------
 
-const reglages = () => ({ voix: true, bips: true, relance: true, hydratation: true, theme: 'sombre', couleur: 'orange', ...(etat.reglages || {}) });
+const reglages = () => ({ voix: true, bips: true, relance: true, hydratation: true, theme: 'sombre', couleur: 'orange', tempo: false, pauseAuto: true, sansSaut: false, douleurs: [], ...(etat.reglages || {}) });
 
 function seanceDe(niveau, index) {
   return NIVEAUX[niveau - 1].seances[index];
@@ -50,8 +54,32 @@ function enRecup() {
 const etapesDe = s => etapesSeance(s, s.echauffement || ECHAUFFEMENT, s.calme || CALME);
 const listeMuscles = s => (s.muscles || []).map(m => NOMS_MUSCLES[m]).join(', ');
 
+// Remplacements automatiques : zones sensibles puis mode sans saut.
+function remplacementsAuto() {
+  const r = reglages();
+  const map = {};
+  for (const z of r.douleurs) Object.assign(map, DOULEURS[z]?.remplacements || {});
+  if (r.sansSaut) for (const [a, b] of Object.entries(SANS_SAUT)) if (!map[a]) map[a] = b;
+  // Enchainements : si le remplacant est lui-meme a eviter, on suit la chaine.
+  for (const a of Object.keys(map)) { let b = map[a], n = 0; while (map[b] && n++ < 5) b = map[b]; map[a] = b; }
+  return map;
+}
+
+const remplacerListe = (liste, map) => (liste || []).map(e => map[e.exo] ? { ...e, exo: map[e.exo] } : e);
+
+// Seance personnalisee : remplacements choisis, zones sensibles, sans saut,
+// ressenti (pourcentage) puis progression par exercice.
 function personnaliser(seance) {
-  return appliquerRemplacements(ajusterSeance(seance, etat.ajust || 0), etat.remplacements, estTemps);
+  const auto = remplacementsAuto();
+  let s = appliquerRemplacements(seance, etat.remplacements, estTemps);
+  s = appliquerRemplacements(s, auto, estTemps);
+  s = { ...s, echauffement: remplacerListe(s.echauffement, auto), calme: remplacerListe(s.calme, auto) };
+  s = ajusterSeance(s, etat.ajust || 0);
+  return appliquerBonusExo(s, etat.bonusExo);
+}
+
+function echapper(t) {
+  return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
 function nomHisto(h) {
@@ -166,6 +194,12 @@ function libererEcran() {
   verrou = null;
 }
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && run && !run.pause && reglages().pauseAuto) {
+    const e = run.etapes[run.i];
+    if (e.duree) { basculerPause(); run.pauseAuto = true; }
+    arreterTempo();
+    sauverRun();
+  }
   if (document.visibilityState === 'visible' && (run || test)) garderEcran();
 });
 
@@ -189,7 +223,12 @@ window.addEventListener('popstate', () => {
     return;
   }
   arreterTest();
-  afficherOnglet();
+  // Revient a l'ecran d'ou l'on venait (reglages, liste des fiches...), sinon a l'onglet.
+  const ecran = history.state?.ecran;
+  if (ecran === 'reglages') ecranReglages();
+  else if (ecran === 'fiches') ecranFiches();
+  else if (ecran === 'programme') ecranProgramme();
+  else afficherOnglet();
 });
 
 function afficherNav(visible) {
@@ -242,6 +281,9 @@ function accueil() {
   const pct = Math.min(100, (etat.faitesNiveau / SEANCES_POUR_MONTER) * 100);
   const bonus = seancesBonus(etat.niveau);
   const testAFaire = testDu(etat, maintenant) && etat.historique.filter(compte).length >= 3;
+  const reprise = runSauvegarde();
+  const bilan = bandeauBilan();
+  const r = reglages();
 
   app.className = 'avec-nav';
   app.innerHTML = `
@@ -252,6 +294,20 @@ function accueil() {
       </div>
       <button id="reglages" class="icone-btn" aria-label="Réglages">${ICONES.reglages}</button>
     </header>
+
+    ${reprise ? `
+    <section class="carte bandeau">
+      <p class="gros">Séance interrompue</p>
+      <p class="petit">${reprise.def.nom} : étape ${reprise.i + 1} sur ${reprise.etapes.length}. Tu reprends là où tu t'étais arrêté.</p>
+      <div class="rangee">
+        <button id="reprendre" class="principal moyen">Reprendre</button>
+        <button id="abandonner">Abandonner</button>
+      </div>
+    </section>` : ''}
+
+    ${bilan ? `<section class="carte bandeau-repos">${bilan.html}<button id="bilan-ok" class="lien gauche">OK</button></section>` : ''}
+
+    ${etat.defi ? `<section class="carte">${defiHtml(false)}</section>` : ''}
 
     <section class="carte">
       <div class="ligne-stat">
@@ -296,6 +352,7 @@ function accueil() {
       <p class="petit">Prochaine séance ${LETTRES[index]} &middot; environ ${dureeEstimee(etapes)} min &middot; ${seance.tours} tours</p>
       <h2>${seance.nom}${recup ? ' <span class="tag">allégée</span>' : ''}</h2>
       ${seance.muscles ? `<p class="petit">Muscles : ${listeMuscles(seance)}</p>` : ''}
+      ${r.sansSaut || r.douleurs.length ? `<p class="petit accent">Adaptée : ${[r.sansSaut ? 'sans saut' : '', ...r.douleurs.map(z => DOULEURS[z].nom.toLowerCase())].filter(Boolean).join(', ')}</p>` : ''}
       ${ajust ? `<p class="petit accent">Ajustée selon ton ressenti : ${ajust > 0 ? '+' : ''}${ajust * 10} %</p>` : ''}
       <ul class="liste-exos">
         ${seance.exos.map(e => `<li><span>${EXOS[e.exo].nom}</span><span>${texteQuantite(e)}</span></li>`).join('')}
@@ -339,7 +396,12 @@ function accueil() {
   document.getElementById('voir-prog').onclick = () => { allerVers('programme'); ecranProgramme(); };
   const recupNon = document.getElementById('recup-non');
   if (recupNon) recupNon.onclick = () => { majEtat({ ...etat, recupIgnoree: debutSemaine(new Date()).getTime() }); accueil(); };
-  if (testAFaire) document.getElementById('test-go').onclick = lancerTest;
+  if (testAFaire) document.getElementById('test-go').onclick = () => lancerTest();
+  const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+  on('reprendre', () => reprendreSeance(reprise));
+  on('abandonner', () => { if (confirm('Abandonner la séance interrompue ? Elle ne sera pas comptée.')) { oublierRun(); accueil(); } });
+  on('bilan-ok', () => { majEtat({ ...etat, [bilan.cle]: bilan.val }); accueil(); });
+  brancherDefi(accueil);
   if (montee) {
     document.getElementById('monter').onclick = () => { majEtat(changerNiveau(etat, 1)); accueil(); };
     document.getElementById('rester').onclick = () => { etat = { ...etat, monteeIgnoree: etat.faitesNiveau }; sauverEtat(); accueil(); };
@@ -488,6 +550,128 @@ function graphique(semaines, cle, objectif, unite) {
     </svg>`;
 }
 
+const signe = n => (n > 0 ? `+${n}` : `${n}`);
+const nomMois = d => d.toLocaleDateString('fr-FR', { month: 'long' });
+
+function bilanHtml() {
+  const b = bilans(etat, new Date());
+  const pl = (n, mot) => `${mot}${n > 1 ? 's' : ''}`;
+  const col = (titre, x) => `<div class="bilan-col"><p class="petit">${titre}</p><p class="gros">${x.seances}</p><p class="petit">${pl(x.seances, 'séance')}</p><p class="gros">${x.minutes}</p><p class="petit">${pl(x.minutes, 'minute')}</p></div>`;
+  const ecart = (a, p) => `<p class="petit">${signe(a.seances - p.seances)} séance${Math.abs(a.seances - p.seances) > 1 ? 's' : ''}, ${signe(a.minutes - p.minutes)} min</p>`;
+  return `
+    <div class="bilan">${col('Cette semaine', b.semaine.actuel)}${col('Semaine dernière', b.semaine.precedent)}</div>
+    ${ecart(b.semaine.actuel, b.semaine.precedent)}
+    <div class="bilan">${col(`En ${nomMois(b.mois.actuel.debut)}`, b.mois.actuel)}${col(`En ${nomMois(b.mois.precedent.debut)}`, b.mois.precedent)}</div>
+    ${ecart(b.mois.actuel, b.mois.precedent)}`;
+}
+
+// Bandeau "bilan" sur l'accueil : semaine passee (une fois par semaine), mois passe (debut de mois).
+function bandeauBilan() {
+  const maintenant = new Date();
+  const s0 = debutSemaine(maintenant).getTime();
+  const b = bilans(etat, maintenant);
+  const ilYa7 = new Date(maintenant); ilYa7.setDate(maintenant.getDate() - 7);
+  const avant = bilans(etat, ilYa7).semaine.precedent;
+  const cleMois = `${maintenant.getFullYear()}-${maintenant.getMonth()}`;
+  const ilYaUnMois = new Date(maintenant.getFullYear(), maintenant.getMonth() - 1, 15);
+  const moisAvant = bilans(etat, ilYaUnMois).mois.precedent;
+  if (maintenant.getDate() <= 7 && etat.bilanMoisVu !== cleMois && b.mois.precedent.seances > 0) {
+    const m = b.mois.precedent;
+    return { cle: 'bilanMoisVu', val: cleMois, html: `<p class="gros">Bilan de ${nomMois(m.debut)}</p>
+      <p class="petit">${m.seances} séances, ${m.minutes} minutes${m.finishers ? `, ${m.finishers} finishers` : ''}. ${signe(m.seances - moisAvant.seances)} séances par rapport au mois d'avant.</p>` };
+  }
+  if (etat.bilanSemaineVu !== s0 && b.semaine.precedent.seances > 0) {
+    const w = b.semaine.precedent;
+    return { cle: 'bilanSemaineVu', val: s0, html: `<p class="gros">Ta semaine dernière</p>
+      <p class="petit">${w.seances} séance${w.seances > 1 ? 's' : ''} sur ${SEANCES_PAR_SEMAINE}, ${w.minutes} minutes. ${signe(w.seances - avant.seances)} par rapport à la semaine d'avant.${w.seances >= SEANCES_PAR_SEMAINE ? ' Semaine parfaite.' : ''}</p>` };
+  }
+  return null;
+}
+
+function defiHtml(complet) {
+  const d = etat.defi;
+  if (!d) {
+    if (!complet) return '';
+    return `<p class="petit">Un petit exercice par jour pendant 30 jours, qui monte doucement. Un jour de repos par semaine.</p>
+      <div class="segments">${Object.entries(DEFIS).map(([k, x]) => `<button data-defi="${k}">${x.nom}</button>`).join('')}</div>`;
+  }
+  const info = DEFIS[d.type];
+  const jour = jourDefi(d, new Date());
+  if (jour > DUREE_DEFI) {
+    const reussis = d.faits.length;
+    return `<p><b>Défi ${info.nom.toLowerCase()} terminé.</b> ${reussis} jours réussis.</p>
+      ${complet ? '<button id="defi-fin" class="principal moyen">Nouveau défi</button>' : ''}`;
+  }
+  const cible = cibleDefi(d.type, jour);
+  const fait = d.faits.includes(jour);
+  const cases = Array.from({ length: DUREE_DEFI }, (_, k) => {
+    const j = k + 1;
+    const c = cibleDefi(d.type, j);
+    const cl = d.faits.includes(j) ? 'fait' : c === 0 ? 'repos' : j < jour ? 'manque' : j === jour ? 'auj' : '';
+    return `<span class="defi-j ${cl}" title="Jour ${j}">${j}</span>`;
+  }).join('');
+  return `
+    <div class="ligne-stat centre-v">
+      <span><b>Défi ${info.nom.toLowerCase()}</b> &middot; jour ${jour} / ${DUREE_DEFI}</span>
+      ${cible === 0 ? '<span class="tag">Repos</span>' : fait ? '<span class="tag fait">Fait</span>' : `<button id="defi-fait" class="principal moyen">${cible} ${info.unite} : fait</button>`}
+    </div>
+    ${complet ? `<div class="defi-grille">${cases}</div><button id="defi-stop" class="lien gauche">Abandonner le défi</button>` : ''}`;
+}
+
+function brancherDefi(rafraichir) {
+  app.querySelectorAll('[data-defi]').forEach(b => {
+    b.onclick = () => { majEtat({ ...etat, defi: { type: b.dataset.defi, debut: new Date().toISOString(), faits: [] } }); rafraichir(); };
+  });
+  const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+  on('defi-fait', () => { majEtat(validerDefi(etat, new Date())); vibrer(80); rafraichir(); });
+  on('defi-stop', () => { if (confirm('Abandonner le défi en cours ?')) { majEtat({ ...etat, defi: null }); rafraichir(); } });
+  on('defi-fin', () => { majEtat({ ...etat, defi: null }); rafraichir(); });
+}
+
+function objectifsHtml() {
+  const liste = etat.objectifs || [];
+  return `
+    ${liste.length ? liste.map(o => {
+      const p = progressionObjectif(o, etat, new Date());
+      return `<div class="objectif">
+        <div class="ligne-stat centre-v">
+          <span><b>${TYPES_OBJECTIF[o.type]} : ${o.cible}</b><br><span class="petit">actuel : ${p.actuel ?? '?'}${p.atteint ? ' &middot; atteint' : ''}</span></span>
+          <button class="lien" data-suppr-obj="${o.id}" aria-label="Supprimer">Retirer</button>
+        </div>
+        <div class="barre"><div style="width:${p.pct}%"></div></div>
+      </div>`;
+    }).join('') : '<p class="petit">Fixe-toi un but précis, par exemple 20 pompes d\'affilée.</p>'}
+    <form id="form-obj" class="form-obj">
+      <select name="type">${Object.entries(TYPES_OBJECTIF).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <input name="cible" type="number" inputmode="decimal" step="0.5" min="1" placeholder="Objectif" required>
+      <button class="principal moyen" type="submit">Ajouter</button>
+    </form>
+    <p id="obj-msg" class="petit"></p>`;
+}
+
+function brancherObjectifs(rafraichir) {
+  app.querySelectorAll('[data-suppr-obj]').forEach(b => {
+    b.onclick = () => { majEtat(supprimerObjectif(etat, b.dataset.supprObj)); rafraichir(); };
+  });
+  const f = document.getElementById('form-obj');
+  if (!f) return;
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const d = new FormData(f);
+    const type = d.get('type');
+    const cible = parseFloat(String(d.get('cible')).replace(',', '.'));
+    if (!Number.isFinite(cible) || cible <= 0) return;
+    const obj = { type, cible, date: new Date().toISOString() };
+    if (type === 'poids') {
+      const p = poidsActuel(etat.mesures);
+      if (!p) { document.getElementById('obj-msg').textContent = 'Note d\'abord ton poids dans la partie Corps.'; return; }
+      obj.depart = p;
+    }
+    majEtat(ajouterObjectif(etat, obj));
+    rafraichir();
+  };
+}
+
 function calendrierHtml() {
   const sem = calendrier(etat.historique, new Date(), 26);
   const niveau = m => m === 0 ? 0 : m < 15 ? 1 : m < 30 ? 2 : 3;
@@ -573,6 +757,27 @@ function progres() {
     </section>
 
     <section class="carte">
+      <div class="ligne-stat"><h2>Muscles cette semaine</h2><span class="petit">séries</span></div>
+      ${carteMuscles(musclesSemaine(etat.historique, new Date()))}
+      <div class="corps-legende petit"><span class="corps-zone i0"><i></i>0</span><span class="corps-zone i1"><i></i>1 à 5</span><span class="corps-zone i2"><i></i>6 à 9</span><span class="corps-zone i3"><i></i>10 et +</span></div>
+    </section>
+
+    <section class="carte">
+      <h2>Bilans</h2>
+      ${bilanHtml()}
+    </section>
+
+    <section class="carte">
+      <h2>Défi 30 jours</h2>
+      ${defiHtml(true)}
+    </section>
+
+    <section class="carte">
+      <h2>Mes objectifs</h2>
+      ${objectifsHtml()}
+    </section>
+
+    <section class="carte">
       <h2>Régularité</h2>
       ${calendrierHtml()}
     </section>
@@ -618,7 +823,9 @@ function progres() {
       </div>
     </section>
   `;
-  document.getElementById('test-go').onclick = lancerTest;
+  document.getElementById('test-go').onclick = () => lancerTest();
+  brancherDefi(progres);
+  brancherObjectifs(progres);
   document.getElementById('form-mesure').onsubmit = ev => {
     ev.preventDefault();
     const f = new FormData(ev.target);
@@ -669,6 +876,7 @@ function historique() {
                   <span class="histo-info">
                     <b>${nomHisto(h)}</b>
                     <span class="petit">${formatDate(h.date, { weekday: 'long', day: 'numeric', month: 'short' })} &middot; niveau ${h.niveau}${h.ressenti ? ` &middot; ${RESSENTI[h.ressenti]}` : ''}${h.effort ? ` &middot; effort ${h.effort}/10` : ''}</span>
+                    ${h.note ? `<span class="note-histo">${echapper(h.note)}</span>` : ''}
                   </span>
                   <span class="petit droite">${formatMinutes(h.duree)}<br>${calories(h, poids)} kcal</span>
                 </li>`).join('')}
@@ -704,7 +912,11 @@ function ecranReglages() {
     <section class="carte">
       <h2>Le programme</h2>
       <p class="petit">Comment les séances sont construites, et pourquoi.</p>
-      <button id="voir-programme">Voir le programme</button>
+      <div class="rangee">
+        <button id="voir-programme">Le programme</button>
+        <button id="voir-fiches">Fiches exercices</button>
+      </div>
+      <button id="voir-aide" class="lien gauche">Comment ça marche</button>
     </section>
 
     <section class="carte">
@@ -722,7 +934,19 @@ function ecranReglages() {
       ${interrupteur('voix', 'Voix', voix.voixPossible() ? 'Annonce les exercices et compte 3, 2, 1.' : 'Pas disponible sur cet appareil.')}
       ${interrupteur('bips', 'Bips', 'Petits sons aux changements.')}
       ${interrupteur('hydratation', 'Hydratation', 'Rappel de boire pendant le repos entre deux tours.')}
+      ${interrupteur('tempo', 'Tempo guidé', 'Un bip pour descendre (2 s), un bip pour monter (1 s), sur les exercices aux répétitions.')}
+      ${interrupteur('pauseAuto', 'Pause automatique', 'Met la séance en pause si tu quittes l\'appli (appel, message).')}
       <button id="essai-voix">Essayer la voix</button>
+    </section>
+
+    <section class="carte">
+      <h2>Adapter les séances</h2>
+      ${interrupteur('sansSaut', 'Sans saut', 'Pour un appartement ou le soir : les exercices sautés sont remplacés.')}
+      <p class="petit">Zones sensibles : les exercices à risque pour ces zones sont remplacés automatiquement.</p>
+      <div class="segments">
+        ${Object.entries(DOULEURS).map(([k, z]) => `<button data-douleur="${k}" class="${r.douleurs.includes(k) ? 'actif' : ''}">${z.nom}</button>`).join('')}
+      </div>
+      <p class="petit">En cas de douleur qui dure, consulte un médecin ou un kiné.</p>
     </section>
 
     <section class="carte">
@@ -735,8 +959,11 @@ function ecranReglages() {
       <p class="petit">Niveau ${etat.niveau} &middot; ${NIVEAUX[etat.niveau - 1].nom}${etat.ajust ? ` &middot; ajusté ${etat.ajust > 0 ? '+' : ''}${etat.ajust * 10} %` : ''}</p>
       <div class="rangee">
         <button id="niveaux">Changer de niveau</button>
-        ${etat.ajust ? '<button id="raz-ajust">Annuler l\'ajustement</button>' : ''}
+        <button id="refaire-placement">Test de niveau</button>
       </div>
+      ${etat.ajust ? '<button id="raz-ajust" class="lien gauche">Annuler l\'ajustement</button>' : ''}
+      ${Object.keys(etat.bonusExo || {}).length ? `<p class="petit">Progression par exercice : ${Object.entries(etat.bonusExo).map(([x, n]) => `${EXOS[x].nom} ${n > 0 ? '+' : ''}${n}`).join(', ')}</p>
+      <button id="raz-bonus" class="lien gauche">Remettre à zéro</button>` : ''}
     </section>
 
     <section class="carte">
@@ -761,6 +988,19 @@ function ecranReglages() {
 
   document.getElementById('retour').onclick = () => history.back();
   document.getElementById('voir-programme').onclick = () => { allerVers('programme'); ecranProgramme(); };
+  document.getElementById('voir-fiches').onclick = () => { allerVers('fiches'); ecranFiches(); };
+  document.getElementById('voir-aide').onclick = () => { allerVers('aide'); ecranBienvenue(true); };
+  document.getElementById('refaire-placement').onclick = () => lancerTest('placement');
+  const razBonus = document.getElementById('raz-bonus');
+  if (razBonus) razBonus.onclick = () => { majEtat({ ...etat, bonusExo: {} }); ecranReglages(); };
+  app.querySelectorAll('[data-douleur]').forEach(b => {
+    b.onclick = () => {
+      const d = reglages().douleurs;
+      const z = b.dataset.douleur;
+      majEtat({ ...etat, reglages: { ...reglages(), douleurs: d.includes(z) ? d.filter(x => x !== z) : [...d, z] } });
+      ecranReglages();
+    };
+  });
   app.querySelectorAll('[data-reglage]').forEach(c => {
     c.onchange = () => {
       majEtat({ ...etat, reglages: { ...reglages(), [c.dataset.reglage]: c.checked } });
@@ -825,6 +1065,28 @@ function ecranReglages() {
 }
 
 // ---------- Le programme (explications) ----------
+
+function ecranFiches() {
+  afficherNav(false);
+  const ids = Object.keys(FICHES);
+  app.className = '';
+  app.innerHTML = `
+    <header class="ligne-stat centre-v">
+      <h1 class="titre-niveau">Exercices</h1>
+      <button id="retour" class="lien">Retour</button>
+    </header>
+    <div class="choix-exos">
+      ${ids.map(id => `
+        <button class="choix-exo" data-fiche="${id}">
+          <span class="vignette">${figure(id)}</span>
+          <span><b>${EXOS[id].nom}</b><span class="petit">${(EXOS[id].muscles || []).map(m => NOMS_MUSCLES[m]).join(', ')}</span></span>
+        </button>`).join('')}
+    </div>`;
+  document.getElementById('retour').onclick = () => history.back();
+  app.querySelectorAll('[data-fiche]').forEach(b => {
+    b.onclick = () => { allerVers('fiche'); afficherFiche(b.dataset.fiche); };
+  });
+}
 
 function ecranProgramme() {
   afficherNav(false);
@@ -931,7 +1193,42 @@ function lancerSeance(def) {
   afficherNav(false);
   const corps = etapesSeance(def.seance, def.echauffement, def.calme);
   const etapes = [{ type: 'pret', duree: PRET_SEC, exo: corps[0].exo }, ...corps];
-  run = { def, etapes, i: 0, debut: Date.now(), fin: 0, restant: 0, pause: false, dernierBip: null, timer: null };
+  run = { def, etapes, i: 0, debut: Date.now(), fin: 0, restant: 0, pause: false, dernierBip: null, timer: null, series: [], faites: null };
+  allerVers('seance');
+  demarrerEtape();
+  run.timer = setInterval(tic, 200);
+}
+
+// ---------- Reprise apres coupure ----------
+
+const CLE_RUN = 'sport-maison-run';
+
+function sauverRun() {
+  if (!run) return;
+  try {
+    localStorage.setItem(CLE_RUN, JSON.stringify({
+      def: run.def, etapes: run.etapes, i: run.i, series: run.series, ecoule: Date.now() - run.debut, maj: Date.now(),
+    }));
+  } catch { /* plein */ }
+}
+
+function oublierRun() {
+  try { localStorage.removeItem(CLE_RUN); } catch { /* rien */ }
+}
+
+function runSauvegarde() {
+  try {
+    const r = JSON.parse(localStorage.getItem(CLE_RUN));
+    return repriseValide(r, new Date()) ? r : null;
+  } catch { return null; }
+}
+
+function reprendreSeance(r) {
+  initAudio();
+  garderEcran();
+  afficherNav(false);
+  // On reprend au debut de l'etape en cours (ou au repos qui la precede).
+  run = { def: r.def, etapes: r.etapes, i: r.i, debut: Date.now() - r.ecoule, fin: 0, restant: 0, pause: false, dernierBip: null, timer: null, series: r.series || [], faites: null };
   allerVers('seance');
   demarrerEtape();
   run.timer = setInterval(tic, 200);
@@ -940,9 +1237,35 @@ function lancerSeance(def) {
 function arreterSeance() {
   if (!run) return;
   clearInterval(run.timer);
+  arreterTempo();
   run = null;
+  oublierRun();
   voix.taire();
   libererEcran();
+}
+
+// ---------- Tempo guide : 2 s de descente, 1 s de montee ----------
+
+let tempoTimer = null;
+function arreterTempo() {
+  clearInterval(tempoTimer);
+  tempoTimer = null;
+}
+function demarrerTempo() {
+  arreterTempo();
+  let t = 0;
+  const marquer = phase => {
+    const el = document.getElementById('tempo');
+    if (el) { el.textContent = phase === 'bas' ? 'Descends...' : 'Monte !'; el.className = 'tempo ' + phase; }
+  };
+  const cycle = () => {
+    if (!run || run.pause) return;
+    if (t % 3 === 0) { bip(440, 0.12); marquer('bas'); }
+    if (t % 3 === 2) { bip(880, 0.12); marquer('haut'); }
+    t++;
+  };
+  cycle();
+  tempoTimer = setInterval(cycle, 1000);
 }
 
 function annonce(e) {
@@ -958,8 +1281,19 @@ function demarrerEtape() {
   run.fin = e.duree ? Date.now() + e.duree * 1000 : 0;
   run.dernierBip = null;
   run.ditDix = false;
+  run.faites = e.reps ?? null;
+  arreterTempo();
   dire(annonce(e));
   afficherEtape();
+  sauverRun();
+  if (e.type === 'exo' && e.reps && reglages().tempo) setTimeout(() => { if (run && run.etapes[run.i] === e) demarrerTempo(); }, 1500);
+}
+
+// "Fait" sur un exo aux repetitions : on garde le nombre vraiment fait.
+function validerSerie() {
+  const e = run.etapes[run.i];
+  if (e.type === 'exo' && e.reps) run.series.push({ exo: e.exo, cible: e.reps, faites: run.faites ?? e.reps });
+  etapeSuivante();
 }
 
 function etapeSuivante() {
@@ -1021,7 +1355,12 @@ function afficherEtape() {
     dessin = `<div class="dessin">${figure(e.exo)}</div>`;
     centre = e.duree
       ? `<div id="chrono" class="minuteur">${e.duree}</div>`
-      : `<div class="reps">${e.reps}<small>${infoExo.cote ? 'par côté' : 'répétitions'}</small></div>`;
+      : `<div class="reps">${e.reps}<small>${infoExo.cote ? 'par côté' : 'répétitions'}</small></div>
+         ${e.type === 'exo' ? `<div class="faites"><span class="petit">J'en ai fait</span>
+           <button id="f-moins" class="rond petit-rond" aria-label="Une de moins">-</button>
+           <b id="nb-faites">${run.faites ?? e.reps}</b>
+           <button id="f-plus" class="rond petit-rond" aria-label="Une de plus">+</button></div>` : ''}
+         ${e.type === 'exo' && reglages().tempo ? '<p id="tempo" class="tempo">Tempo : 2 s en bas, 1 s en haut</p>' : ''}`;
   }
   const sousTitre = e.type === 'exo' ? `Tour ${e.tour} / ${e.toursTotal}` : run.def.type !== 'programme' ? run.def.nom : '';
 
@@ -1048,6 +1387,7 @@ function afficherEtape() {
         <button id="quitter">Quitter</button>
         ${e.type === 'repos' ? '<button id="plus15">+15 s</button>' : ''}
         ${e.exo && e.type !== 'repos' && e.type !== 'pret' && alternatives(e.exo).length ? '<button id="changer">Changer</button>' : ''}
+        ${e.exo && e.type === 'exo' && FICHES[e.exo] ? '<button id="technique">Technique</button>' : ''}
         <button id="passer">Passer</button>
       </div>
     </div>
@@ -1063,15 +1403,72 @@ function afficherEtape() {
   };
   const changer = document.getElementById('changer');
   if (changer) changer.onclick = choisirRemplacant;
+  const technique = document.getElementById('technique');
+  if (technique) technique.onclick = () => afficherFiche(e.exo, true);
+  const fm = document.getElementById('f-moins'), fp = document.getElementById('f-plus');
+  const majFaites = d => { run.faites = Math.max(0, (run.faites ?? e.reps) + d); document.getElementById('nb-faites').textContent = run.faites; };
+  if (fm) fm.onclick = () => majFaites(-1);
+  if (fp) fp.onclick = () => majFaites(1);
 
   if (e.duree) {
     document.getElementById('pause').onclick = basculerPause;
     if (run.pause) document.getElementById('chrono').textContent = Math.ceil(run.restant / 1000);
   } else {
-    document.getElementById('fait').onclick = etapeSuivante;
+    document.getElementById('fait').onclick = validerSerie;
   }
   document.getElementById('passer').onclick = etapeSuivante;
   document.getElementById('quitter').onclick = () => history.back();
+}
+
+// Fiche technique d'un exercice. pendantSeance : met la seance en pause et y revient.
+function afficherFiche(exo, pendantSeance = false) {
+  const info = EXOS[exo];
+  const fiche = FICHES[exo];
+  let etaitEnPause = false;
+  if (pendantSeance && run) {
+    const e = run.etapes[run.i];
+    etaitEnPause = run.pause;
+    if (!run.pause && e.duree) run.restant = Math.max(0, run.fin - Date.now());
+    run.pause = true;
+    arreterTempo();
+    voix.taire();
+  } else {
+    afficherNav(false);
+  }
+  app.className = pendantSeance ? 'seance' : '';
+  app.innerHTML = `
+    <header class="ligne-stat centre-v">
+      <h1 class="titre-niveau">${info.nom}</h1>
+      <button id="retour-fiche" class="lien">${pendantSeance ? 'Revenir' : 'Retour'}</button>
+    </header>
+    <div class="dessin centre-bloc">${figure(exo)}</div>
+    <section class="carte">
+      <h2>Comment faire</h2>
+      <p>${info.consigne}</p>
+      ${info.muscles ? `<p class="petit">Muscles : ${info.muscles.map(m => NOMS_MUSCLES[m]).join(', ')}</p>` : ''}
+    </section>
+    ${fiche ? `
+    <section class="carte">
+      <h2>Erreurs à éviter</h2>
+      <ul class="principes">${fiche.erreurs.map(x => `<li>${x}</li>`).join('')}</ul>
+    </section>
+    <section class="carte bandeau">
+      <h2>Astuce</h2>
+      <p>${fiche.astuce}</p>
+    </section>` : ''}
+    <p class="petit">Une gêne dans le muscle, c'est normal. Une douleur dans une articulation, non : arrête et utilise Changer.</p>
+  `;
+  document.getElementById('retour-fiche').onclick = () => {
+    if (pendantSeance && run) {
+      const e = run.etapes[run.i];
+      run.pause = etaitEnPause;
+      if (!run.pause && e.duree) run.fin = Date.now() + run.restant;
+      afficherEtape();
+      if (!run.pause && e.type === 'exo' && e.reps && reglages().tempo) demarrerTempo();
+    } else {
+      history.back();
+    }
+  };
 }
 
 // Remplacer l'exercice en cours (pour aujourd'hui ou pour toujours).
@@ -1140,17 +1537,26 @@ function basculerPause() {
     voix.taire();
   }
   afficherEtape();
+  sauverRun();
 }
 
 function terminerSeance() {
   const duree = Math.round((Date.now() - run.debut) / 1000);
   const def = run.def;
+  const series = run.series;
+  const exosFaits = run.etapes.slice(0, run.i).filter(e => e.type === 'exo').map(e => e.exo);
   arreterSeance();
   const avant = etat;
-  majEtat(def.type === 'programme'
+  let e = def.type === 'programme'
     ? finirSeance(etat, new Date(), duree)
-    : enregistrerBonus(etat, def, new Date(), duree));
-  if (def.type !== 'etirements' && etat.notifsActives && notifs.notifsPossibles()) notifs.signalerSeanceFaite().catch(() => {});
+    : enregistrerBonus(etat, def, new Date(), duree);
+  // Muscles travailles (une serie par exo fait) et progression par exercice.
+  const h = [...e.historique];
+  h[h.length - 1] = { ...h[h.length - 1], muscles: compterMuscles(exosFaits, id => EXOS[id].muscles || []) };
+  e = { ...e, historique: h };
+  if (series.length) e = { ...e, bonusExo: progressionExos(e.bonusExo, series) };
+  majEtat(e);
+  if (compte({ type: def.type }) && etat.notifsActives && notifs.notifsPossibles()) notifs.signalerSeanceFaite().catch(() => {});
   const gagnes = nouveauxBadges(avant, etat);
   bip(1040, 0.2); setTimeout(() => bip(1320, 0.4), 220);
   vibrer([200, 100, 200, 100, 400]);
@@ -1163,7 +1569,7 @@ let finisherTimer = null;
 function afficherFin(ctx) {
   const { def, duree, gagnes } = ctx;
   const sem = statsSemaine(etat.historique, new Date());
-  const demanderRessenti = def.type !== 'etirements';
+  const demanderRessenti = compte({ type: def.type });
   const derniere = etat.historique[etat.historique.length - 1];
   const rangApres = rangDe(xpTotal(etat));
   const fin = def.type === 'programme' && def.zone ? finisherDe(def.zone, etat.niveau) : null;
@@ -1199,14 +1605,28 @@ function afficherFin(ctx) {
       <div class="effort">
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-effort="${n}" class="${ctx.effort === n ? 'actif' : ''}">${n}</button>`).join('')}
       </div>
+      <textarea id="note" class="note" rows="2" maxlength="300" placeholder="Une note sur ta séance ? (facultatif)">${ctx.note || ''}</textarea>
       <p class="petit centre">Et pour la prochaine fois ?</p>
       <div class="rangee">
         <button data-ressenti="facile">Trop facile</button>
         <button data-ressenti="bien" class="principal moyen">Bien</button>
         <button data-ressenti="dur">Trop dur</button>
       </div>
-    </div>` : '<button id="fini" class="principal">Retour à l\'accueil</button>'}
+    </div>` : `<div class="seance-bas">
+      <textarea id="note" class="note" rows="2" maxlength="300" placeholder="Une note ? (facultatif)">${ctx.note || ''}</textarea>
+      <button id="fini" class="principal">Retour à l'accueil</button>
+    </div>`}
   `;
+  const noteEl = document.getElementById('note');
+  if (noteEl) noteEl.oninput = () => { ctx.note = noteEl.value; };
+  // Enregistre la note sur la derniere seance de l'historique.
+  const avecNote = e => {
+    const note = (ctx.note || '').trim();
+    if (!note) return e;
+    const h = [...e.historique];
+    h[h.length - 1] = { ...h[h.length - 1], note };
+    return { ...e, historique: h };
+  };
   const quitter = () => { onglet = 'accueil'; history.back(); };
   app.querySelectorAll('[data-effort]').forEach(b => {
     b.onclick = () => {
@@ -1218,12 +1638,12 @@ function afficherFin(ctx) {
     b.onclick = () => {
       let e = donnerRessenti(etat, b.dataset.ressenti);
       if (ctx.effort) e = donnerEffort(e, ctx.effort);
-      majEtat(e);
+      majEtat(avecNote(e));
       quitter();
     };
   });
   const fini = document.getElementById('fini');
-  if (fini) fini.onclick = quitter;
+  if (fini) fini.onclick = () => { majEtat(avecNote(etat)); quitter(); };
   const go = document.getElementById('finisher-go');
   if (go) go.onclick = () => lancerFinisher(ctx, fin, record);
 }
@@ -1290,11 +1710,12 @@ function lancerFinisher(ctx, fin, record) {
 
 // ---------- Test de records ----------
 
-function lancerTest() {
+// mode : 'records' (test mensuel) ou 'placement' (test de niveau au depart).
+function lancerTest(mode = 'records') {
   initAudio();
   garderEcran();
   afficherNav(false);
-  test = { i: 0, valeurs: {}, enCours: true, timer: null, phase: 'attente', compte: 0, depart: 0 };
+  test = { mode, i: 0, valeurs: {}, enCours: true, timer: null, phase: 'attente', compte: 0, depart: 0 };
   allerVers('test');
   etapeTest();
 }
@@ -1344,7 +1765,7 @@ function etapeTest() {
       <div class="seance-centre">
         <div class="dessin">${figure(t.exo)}</div>
         <h1 class="nom-exo">${t.mode === 'minute' ? 'Squats en 1 min' : t.cle === 'gainage' ? 'Gainage max' : 'Pompes max'}</h1>
-        <p class="consigne">${t.consigne}</p>
+        <p class="consigne">${test.mode === 'placement' && t.cle === 'pompes' ? 'Pompes classiques (sur les pieds), un maximum d\'affilée avec une bonne technique. Si tu n\'en fais aucune, mets 0.' : t.consigne}</p>
         ${centre}
       </div>
       <div class="seance-bas">${boutons}<button id="t-quitter" class="lien">Quitter le test</button></div>
@@ -1416,19 +1837,80 @@ function finirTest() {
       <ul class="liste-exos resultat">
         ${ligne('pompes', 'Pompes')}${ligne('gainage', 'Gainage', ' s')}${ligne('squats', 'Squats en 1 min')}
       </ul>
-      <p class="consigne">Prochain test dans 4 semaines.</p>
+      ${test.mode === 'placement' ? '' : '<p class="consigne">Prochain test dans 4 semaines.</p>'}
       ${gagnes.map(b => `<div class="badge obtenu nouveau">${ICONES.badge}<b>Nouveau badge : ${b.nom}</b><span class="petit">${b.desc}</span></div>`).join('')}
     </div>
-    <button id="fini" class="principal">Voir mes progrès</button>
+    ${test.mode === 'placement' ? (() => {
+      const n = niveauDepuisTest(r);
+      return `<div class="seance-bas">
+        <div class="carte bandeau centre"><p class="petit">Ton niveau conseillé</p><p class="rang-nom">${n}. ${NIVEAUX[n - 1].nom}</p></div>
+        <button id="niveau-ok" data-n="${n}" class="principal">Commencer au niveau ${n}</button>
+        <button id="niveau-1" class="lien">Commencer au niveau 1</button>
+      </div>`;
+    })() : '<button id="fini" class="principal">Voir mes progrès</button>'}
   `;
-  document.getElementById('fini').onclick = () => { onglet = 'progres'; history.back(); };
+  const fini = document.getElementById('fini');
+  if (fini) fini.onclick = () => { onglet = 'progres'; history.back(); };
+  const commencer = n => {
+    let e = { ...etat, bienvenue: true };
+    if (n !== e.niveau) e = changerNiveau(e, n - e.niveau);
+    majEtat(e);
+    onglet = 'accueil';
+    history.back();
+  };
+  const ok = document.getElementById('niveau-ok');
+  if (ok) ok.onclick = () => commencer(Number(ok.dataset.n));
+  const n1 = document.getElementById('niveau-1');
+  if (n1) n1.onclick = () => commencer(1);
+}
+
+// ---------- Bienvenue et aide ----------
+
+const DIAPOS = [
+  ['Bienvenue', 'Des séances guidées au poids du corps, 4 fois par semaine, de 17 à 40 minutes. Il te faut une chaise, une serviette et une porte. C\'est tout.'],
+  ['Une séance', 'Le minuteur et la voix te guident. Pour les répétitions, appuie sur Fait, et ajuste avec - et + si tu en as fait moins ou plus. Changer remplace un exercice, Technique montre comment bien le faire.'],
+  ['Tu progresses tout seul', 'Haut et bas du corps en alternance : chaque muscle travaille 2 fois par semaine. Tes répétitions et ton ressenti ajustent les séances. Après 8 séances, tu passes au niveau suivant. Une semaine plus légère toutes les 6 semaines.'],
+  ['Ton niveau de départ', 'Un test de 5 minutes (pompes, gainage, squats) te place au bon niveau. En cas de problème de santé, demande l\'avis d\'un médecin avant de commencer.'],
+];
+
+function ecranBienvenue(depuisAide = false, i = 0) {
+  afficherNav(false);
+  const [titre, texte] = DIAPOS[i];
+  const derniere = i === DIAPOS.length - 1;
+  app.className = 'seance';
+  app.innerHTML = `
+    <div class="seance-haut">
+      <div class="points">${DIAPOS.map((_, k) => `<span class="${k === i ? 'actif' : ''}"></span>`).join('')}</div>
+    </div>
+    <div class="seance-centre">
+      <div class="dessin">${figure(['jumping', 'pompes', 'squat-saute', 'gainage'][i])}</div>
+      <h1 class="nom-exo">${titre}</h1>
+      <p class="consigne">${texte}</p>
+    </div>
+    <div class="seance-bas">
+      ${derniere && !depuisAide ? `
+        <button id="b-test" class="principal">Faire le test de niveau</button>
+        <button id="b-debutant">Commencer au niveau 1</button>` : `
+        <button id="b-suivant" class="principal">${derniere ? 'Fermer' : 'Suivant'}</button>`}
+      ${i > 0 ? '<button id="b-prec" class="lien">Précédent</button>' : depuisAide ? '<button id="b-fermer" class="lien">Fermer</button>' : ''}
+    </div>`;
+  const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+  on('b-suivant', () => derniere ? history.back() : ecranBienvenue(depuisAide, i + 1));
+  on('b-prec', () => ecranBienvenue(depuisAide, i - 1));
+  on('b-fermer', () => history.back());
+  on('b-test', () => lancerTest('placement'));
+  on('b-debutant', () => { majEtat({ ...etat, bienvenue: true }); afficherOnglet(); });
 }
 
 // ---------- Demarrage ----------
 
 appliquerTheme();
 history.replaceState({ ecran: 'accueil' }, '');
-afficherOnglet();
+if (!etat.bienvenue && etat.historique.length === 0) ecranBienvenue();
+else {
+  if (!etat.bienvenue) majEtat({ ...etat, bienvenue: true });
+  afficherOnglet();
+}
 memoriserInfosNotif();
 
 if ('serviceWorker' in navigator) {

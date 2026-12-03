@@ -94,7 +94,24 @@ const CURL_B = P([100, 28], [100, 42], [100, 80], [97, 105], [95, SOL], [108, 10
 const VELO_A = P([62, 106], [72, 114], [100, 125], [112, 98], [126, 108], [126, 122], [152, 124], [72, 98], [62, 96], [74, 100], [64, 98]);
 const VELO_B = P([62, 106], [72, 114], [100, 125], [126, 122], [152, 124], [112, 98], [126, 108], [72, 98], [62, 96], [74, 100], [64, 98]);
 
+// Niveaux 7-8, mobilite et dos
+const ARCHER_HAUT = P([162, 88], [148, 96], [95, 106], [70, 114], [42, 127], [70, 114], [42, 127], [130, 114], [118, SOL], [166, 114], [178, SOL]);
+const ARCHER_BAS = P([150, 112], [138, 118], [92, 121], [70, 125], [42, 127], [70, 125], [42, 127], [124, 124], [118, SOL], [156, 112], [178, SOL]);
+const PISTOL_A = P([100, 28], [100, 42], [100, 80], [98, 105], [96, SOL], [118, 96], [140, 96], [110, 58], [150, 50], [111, 60], [151, 52]);
+const PISTOL_B = P([110, 64], [104, 76], [86, 106], [108, 108], [98, SOL], [124, 118], [150, 118], [116, 80], [150, 70], [117, 82], [151, 72]);
+const BIRD_A = QUATRE_PATTES_A;
+const BIRD_B = P([146, 92], [134, 98], [86, 94], [86, SOL], [62, SOL], [66, 92], [40, 92], [134, 114], [134, SOL], [158, 88], [178, 84]);
+const CHEVILLE_A = P([100, 28], [100, 42], [100, 80], [97, 105], [95, SOL], [108, 104], [118, 120], [94, 60], [88, 76], [106, 60], [112, 76]);
+const CHEVILLE_B = P([100, 28], [100, 42], [100, 80], [97, 105], [95, SOL], [108, 104], [124, 116], [94, 60], [88, 76], [106, 60], [112, 76]);
+const PIKE_SUR_HAUT = P([132, 104], [126, 94], [96, 60], [74, 76], [52, 92], [74, 76], [52, 92], [140, 112], [152, SOL], [141, 112], [153, SOL]);
+const PIKE_SUR_BAS = P([142, 122], [132, 112], [98, 66], [74, 78], [52, 92], [74, 78], [52, 92], [128, 120], [152, SOL], [129, 120], [153, SOL]);
+
 const ANIMS = {
+  'pompes-archer': [ARCHER_HAUT, ARCHER_BAS, 2.2],
+  'pistol-assiste': [PISTOL_A, PISTOL_B, 2.4],
+  'bird-dog': [BIRD_A, BIRD_B, 2.4],
+  'cercles-chevilles': [CHEVILLE_A, CHEVILLE_B, 1.2],
+  'pompes-pike-surelevees': [PIKE_SUR_HAUT, PIKE_SUR_BAS],
   'pompes-inclinees': [INCLINE_HAUT, INCLINE_BAS],
   'pompes-pike': [PIKE_HAUT, PIKE_BAS],
   'pompes-diamant': [PLANCHE_HAUT, PLANCHE_BAS.map(([x, y], i) => (i === 7 || i === 9) ? [x + 8, y + 4] : [x, y])],
@@ -156,6 +173,8 @@ const CHAISE_DERRIERE = '<path class="sol" d="M40 100 H70 M44 100 V134 M66 100 V
 const CHAISE_PIEDS = '<path class="sol" d="M22 84 H56 M26 84 V134 M52 84 V134"/>';
 const PORTE = '<path class="sol" d="M158 20 V134 M150 64 H158"/>';
 const ACCESSOIRES = {
+  'pompes-pike-surelevees': '<path class="sol" d="M38 92 H66 M42 92 V134 M62 92 V134"/>',
+  'pistol-assiste': PORTE,
   'pompes-inclinees': '<path class="sol" d="M140 102 H170 M144 102 V134 M166 102 V134 M170 102 V60"/>',
   'squat-bulgare': '<path class="sol" d="M44 98 H74 M48 98 V134 M70 98 V134"/>',
   'rowing-porte': PORTE,

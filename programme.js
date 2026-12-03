@@ -88,6 +88,13 @@ export const EXOS = {
   'etirement-epaules': { nom: 'Étirement des épaules', consigne: 'Ramène un bras tendu contre la poitrine. Change à mi-temps.' },
   'rotation-buste':    { nom: 'Rotation du buste', consigne: 'Assis, tourne le buste d\'un côté, main derrière toi. Change à mi-temps.' },
   'papillon':          { nom: 'Papillon', consigne: 'Assis, plantes de pieds collées, genoux vers le sol. Dos droit.' },
+  'cercles-chevilles': { nom: 'Cercles de chevilles', consigne: 'Sur un pied, fais des cercles lents avec l\'autre cheville. Change à mi-temps.' },
+
+  // Niveaux 7 et 8, et variantes douces
+  'pompes-archer':     { nom: 'Pompes archer', consigne: 'Mains très écartées. Descends vers une main, l\'autre bras reste tendu. Alterne les côtés.', cote: true, muscles: M('pectoraux', 'triceps', 'epaules') },
+  'pompes-pike-surelevees': { nom: 'Pompes en V pieds sur chaise', consigne: 'Pieds sur une chaise, fesses hautes. Amène la tête vers le sol entre les mains.', muscles: M('epaules', 'triceps') },
+  'pistol-assiste':    { nom: 'Squat sur une jambe assisté', consigne: 'Tiens la poignée d\'une porte. Descends sur une jambe, l\'autre tendue devant. Remonte en t\'aidant le moins possible.', cote: true, muscles: M('quadriceps', 'fessiers') },
+  'bird-dog':          { nom: 'Bird dog', consigne: 'À quatre pattes, tends un bras et la jambe opposée, dos plat. Tiens 2 s, change.', cote: true, muscles: M('lombaires', 'abdos', 'fessiers') },
 };
 
 // Echauffement general (seances bonus) et retour au calme general.
@@ -120,16 +127,16 @@ const CALMES = {
 };
 
 // Reglages par niveau (index 0 = niveau 1).
-const NOMS_NIVEAU = ['Débutant', 'Débutant +', 'Intermédiaire', 'Intermédiaire +', 'Confirmé', 'Expert'];
-const TOURS       = [2, 3, 3, 3, 4, 4];
-const TRAVAIL     = [20, 25, 30, 35, 40, 45]; // secondes pour les exos a temps
-const REPOS_EXO   = [60, 60, 60, 60, 60, 60];
-const REPOS_TOUR  = [90, 90, 90, 90, 90, 90];
+const NOMS_NIVEAU = ['Débutant', 'Débutant +', 'Intermédiaire', 'Intermédiaire +', 'Confirmé', 'Expert', 'Élite', 'Maître'];
+const TOURS       = [2, 3, 3, 3, 4, 4, 4, 4];
+const TRAVAIL     = [20, 25, 30, 35, 40, 45, 50, 55]; // secondes pour les exos a temps
+const REPOS_EXO   = [60, 60, 60, 60, 60, 60, 60, 60];
+const REPOS_TOUR  = [90, 90, 90, 90, 90, 90, 90, 90];
 
 // Emplacements reutilises (variante par niveau ; le dernier element vaut pour la suite).
-const POMPES = { v: ['pompes-inclinees', 'pompes-genoux', 'pompes-genoux', 'pompes', 'pompes', 'pompes-declinees'], reps: [8, 10, 12, 10, 14, 12] };
-const ROWING = { v: ['rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte-un-bras'], reps: [8, 10, 12, 15, 8, 10] };
-const SQUAT = { v: ['squat', 'squat', 'squat', 'squat-pause', 'squat-pause', 'squat-pause'], reps: [10, 12, 15, 12, 15, 18] };
+const POMPES = { v: ['pompes-inclinees', 'pompes-genoux', 'pompes-genoux', 'pompes', 'pompes', 'pompes-declinees', 'pompes-archer'], reps: [8, 10, 12, 10, 14, 12, 6, 8] };
+const ROWING = { v: ['rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte-un-bras'], reps: [8, 10, 12, 15, 8, 10, 12, 14] };
+const SQUAT = { v: ['squat', 'squat', 'squat', 'squat-pause', 'squat-pause', 'squat-pause', 'pistol-assiste'], reps: [10, 12, 15, 12, 15, 18, 6, 8] };
 
 const SEANCES = [
   {
@@ -138,9 +145,9 @@ const SEANCES = [
     exos: [
       POMPES,
       ROWING,
-      { v: ['touches-epaules', 'touches-epaules', 'pompes-pike'], temps: [true, true, false], reps: [0, 0, 6, 8, 10, 12] },
-      { v: ['dips-chaise'], reps: [6, 8, 10, 12, 14, 16] },
-      { v: ['ytw'], reps: [5, 6, 8, 8, 10, 12] },
+      { v: ['touches-epaules', 'touches-epaules', 'pompes-pike', 'pompes-pike', 'pompes-pike', 'pompes-pike', 'pompes-pike-surelevees'], temps: [true, true, false], reps: [0, 0, 6, 8, 10, 12, 8, 10] },
+      { v: ['dips-chaise'], reps: [6, 8, 10, 12, 14, 16, 18, 20] },
+      { v: ['ytw'], reps: [5, 6, 8, 8, 10, 12, 12, 15] },
     ],
   },
   {
@@ -148,11 +155,11 @@ const SEANCES = [
     muscles: ['quadriceps', 'fessiers', 'ischios', 'mollets', 'lombaires', 'abdos', 'obliques'],
     exos: [
       SQUAT,
-      { v: ['fentes-arriere', 'fentes-arriere', 'fentes', 'fentes', 'squat-bulgare'], reps: [6, 8, 10, 12, 8, 10] },
-      { v: ['pont-fessier', 'pont-fessier', 'pont-fessier', 'pont-une-jambe'], reps: [12, 15, 20, 10, 12, 15] },
-      { v: ['mollets'], reps: [15, 20, 20, 25, 25, 30] },
-      { v: ['bicyclette'], reps: [10, 12, 16, 16, 20, 24] },
-      { v: ['superman'], reps: [8, 10, 12, 12, 15, 15] },
+      { v: ['fentes-arriere', 'fentes-arriere', 'fentes', 'fentes', 'squat-bulgare'], reps: [6, 8, 10, 12, 8, 10, 12, 14] },
+      { v: ['pont-fessier', 'pont-fessier', 'pont-fessier', 'pont-une-jambe'], reps: [12, 15, 20, 10, 12, 15, 18, 20] },
+      { v: ['mollets'], reps: [15, 20, 20, 25, 25, 30, 35, 40] },
+      { v: ['bicyclette'], reps: [10, 12, 16, 16, 20, 24, 28, 30] },
+      { v: ['superman'], reps: [8, 10, 12, 12, 15, 15, 18, 20] },
     ],
   },
   {
@@ -160,19 +167,19 @@ const SEANCES = [
     muscles: ['dos', 'biceps', 'epaules', 'pectoraux', 'triceps'],
     exos: [
       ROWING,
-      { v: ['pompes-murales', 'pompes-inclinees', 'pompes-inclinees', 'pompes-genoux', 'pompes', 'pompes'], reps: [10, 10, 12, 15, 12, 15] },
-      { v: ['curl-serviette'], reps: [8, 10, 10, 12, 12, 15] },
-      { v: ['anges-inverses'], reps: [6, 8, 8, 10, 12, 12] },
-      { v: ['pompes-murales', 'pompes-murales', 'pompes-inclinees', 'pompes-diamant'], reps: [10, 12, 12, 8, 10, 12] },
+      { v: ['pompes-murales', 'pompes-inclinees', 'pompes-inclinees', 'pompes-genoux', 'pompes', 'pompes', 'pompes-declinees'], reps: [10, 10, 12, 15, 12, 15, 12, 15] },
+      { v: ['curl-serviette'], reps: [8, 10, 10, 12, 12, 15, 15, 18] },
+      { v: ['anges-inverses'], reps: [6, 8, 8, 10, 12, 12, 14, 15] },
+      { v: ['pompes-murales', 'pompes-murales', 'pompes-inclinees', 'pompes-diamant'], reps: [10, 12, 12, 8, 10, 12, 14, 15] },
     ],
   },
   {
     nom: 'Bas du corps : fessiers et cardio', zone: 'bas-cardio', groupe: 'bas',
     muscles: ['quadriceps', 'fessiers', 'ischios', 'mollets', 'lombaires', 'abdos', 'obliques', 'cardio'],
     exos: [
-      { v: ['mollets', 'mollets', 'squat-saute'], reps: [15, 20, 10, 12, 15, 15] },
-      { v: ['pont-fessier', 'pont-fessier', 'pont-une-jambe'], reps: [12, 15, 8, 10, 12, 15] },
-      { v: ['fentes-arriere', 'fentes-arriere', 'fentes-arriere', 'squat-bulgare', 'squat-bulgare', 'fentes-sautees'], reps: [6, 8, 10, 8, 10, 10] },
+      { v: ['mollets', 'mollets', 'squat-saute'], reps: [15, 20, 10, 12, 15, 15, 18, 20] },
+      { v: ['pont-fessier', 'pont-fessier', 'pont-une-jambe'], reps: [12, 15, 8, 10, 12, 15, 18, 20] },
+      { v: ['fentes-arriere', 'fentes-arriere', 'fentes-arriere', 'squat-bulgare', 'squat-bulgare', 'fentes-sautees'], reps: [6, 8, 10, 8, 10, 10, 12, 14] },
       { v: ['gainage-lateral'], temps: true },
       { v: ['superman', 'superman', 'superman-nage'], temps: [false, false, true], reps: [8, 10] },
       { v: ['mountain-climbers', 'mountain-climbers', 'burpees-sans-saut', 'burpees-sans-saut', 'burpees'], temps: true },
@@ -261,6 +268,9 @@ const CIBLEES = {
   jambes: { nom: 'Jambes', exos: SEANCES[1].exos },
 };
 
+const MOBILITE = [['cercles-chevilles', 40], ['rotations-hanches', 40], ['fente-basse', 50], ['papillon', 40],
+  ['chat-vache', 40], ['rotation-buste', 50], ['rotations-bras', 40], ['etirement-epaules', 40]];
+
 const ETIREMENTS = ['chat-vache', 'etirement-quadri', 'etirement-ischio', 'fente-basse', 'papillon',
   'rotation-buste', 'etirement-pecs', 'etirement-epaules', 'posture-enfant', 'respiration'];
 
@@ -284,6 +294,11 @@ export function seancesBonus(niveau) {
       echauffement: ECHAUFFEMENT, calme: CALME,
     })),
     {
+      type: 'mobilite', nom: 'Mobilité', description: 'Hanches, épaules, chevilles. Pour les jours de repos.',
+      seance: { id: 'M', nom: 'Mobilité', tours: 1, reposExo: 0, reposTour: 0, exos: MOBILITE.map(([exo, duree]) => ({ exo, duree })) },
+      echauffement: [], calme: [],
+    },
+    {
       type: 'etirements', nom: 'Étirements', description: 'Pour les jours de repos. Ne compte pas dans la semaine.',
       seance: { id: 'E', nom: 'Étirements', tours: 1, reposExo: 0, reposTour: 0, exos: ETIREMENTS.map(exo => ({ exo, duree: 45 })) },
       echauffement: [], calme: [],
@@ -302,16 +317,16 @@ export const TEST_RECORDS = [
 
 // Zone travaillee par chaque exercice (pour proposer un remplacant).
 const ZONES = {
-  pousser: ['pompes-murales', 'pompes-inclinees', 'pompes-genoux', 'pompes', 'pompes-declinees', 'pompes-diamant', 'dips-chaise'],
-  epaules: ['touches-epaules', 'pompes-pike', 'planche-haute'],
+  pousser: ['pompes-murales', 'pompes-inclinees', 'pompes-genoux', 'pompes', 'pompes-declinees', 'pompes-diamant', 'pompes-archer', 'dips-chaise'],
+  epaules: ['touches-epaules', 'pompes-pike', 'pompes-pike-surelevees', 'planche-haute'],
   tirer: ['rowing-porte', 'rowing-porte-un-bras', 'ytw', 'anges-inverses', 'curl-serviette'],
-  lombaires: ['superman', 'superman-nage', 'anges-inverses'],
-  jambes: ['squat', 'squat-pause', 'squat-saute', 'fentes-arriere', 'fentes', 'fentes-sautees', 'squat-bulgare', 'chaise'],
+  lombaires: ['superman', 'superman-nage', 'bird-dog'],
+  jambes: ['squat', 'squat-pause', 'squat-saute', 'fentes-arriere', 'fentes', 'fentes-sautees', 'squat-bulgare', 'pistol-assiste', 'chaise'],
   fessiers: ['pont-fessier', 'pont-une-jambe', 'fentes-arriere'],
   mollets: ['mollets', 'squat-saute'],
   abdos: ['gainage', 'gainage-lateral', 'crunch', 'releve-jambes', 'bicyclette', 'mountain-climbers', 'planche-haute'],
   cardio: ['marche-genoux', 'montees-genoux', 'jumping-doux', 'jumping', 'patineur', 'burpees-sans-saut', 'burpees', 'mountain-climbers'],
-  echauffement: ['rotations-bras', 'rotations-hanches', 'marche-genoux', 'jumping-doux', 'squat', 'chat-vache'],
+  echauffement: ['rotations-bras', 'rotations-hanches', 'marche-genoux', 'jumping-doux', 'squat', 'chat-vache', 'cercles-chevilles'],
   etirement: ['etirement-quadri', 'etirement-ischio', 'etirement-pecs', 'posture-enfant', 'respiration', 'chat-vache', 'fente-basse', 'etirement-epaules', 'rotation-buste', 'papillon'],
 };
 
@@ -330,3 +345,90 @@ const A_TEMPS = new Set(['gainage', 'gainage-lateral', 'chaise', 'touches-epaule
 export function estTemps(exo) {
   return A_TEMPS.has(exo);
 }
+
+// ---------- Mode sans saut (appartement, le soir) ----------
+
+export const SANS_SAUT = {
+  'squat-saute': 'squat-pause',
+  'fentes-sautees': 'fentes-arriere',
+  'burpees': 'burpees-sans-saut',
+  'jumping': 'jumping-doux',
+  'patineur': 'jumping-doux',
+  'montees-genoux': 'marche-genoux',
+};
+
+// ---------- Zones sensibles ----------
+// Exercices a eviter et remplacant plus doux pour chaque zone.
+// Repris des recommandations courantes en kinesitherapie : pas d'impact ni de flexion
+// profonde pour les genoux, pas de charge au-dessus de la tete pour les epaules,
+// exercices de stabilisation (bird dog, gainage) plutot qu'extension pour le dos.
+export const DOULEURS = {
+  genoux: {
+    nom: 'Genoux',
+    remplacements: {
+      'squat-saute': 'pont-fessier', 'fentes-sautees': 'pont-une-jambe', 'fentes': 'fentes-arriere',
+      'squat-bulgare': 'fentes-arriere', 'pistol-assiste': 'pont-une-jambe', 'burpees': 'mountain-climbers',
+      'burpees-sans-saut': 'mountain-climbers', 'jumping': 'jumping-doux', 'patineur': 'jumping-doux', 'montees-genoux': 'marche-genoux',
+    },
+  },
+  epaules: {
+    nom: 'Épaules',
+    remplacements: {
+      'pompes-pike': 'ytw', 'pompes-pike-surelevees': 'ytw', 'dips-chaise': 'pompes-inclinees',
+      'pompes-declinees': 'pompes-inclinees', 'pompes-archer': 'pompes-inclinees', 'burpees': 'squat-pause', 'burpees-sans-saut': 'squat-pause',
+    },
+  },
+  dos: {
+    nom: 'Bas du dos',
+    remplacements: {
+      'superman': 'bird-dog', 'superman-nage': 'bird-dog', 'releve-jambes': 'gainage', 'burpees': 'mountain-climbers',
+      'squat-saute': 'squat-pause', 'fentes-sautees': 'fentes-arriere',
+    },
+  },
+};
+
+// ---------- Fiches techniques ----------
+// Erreurs courantes et astuce pour chaque exercice des seances.
+const F = (erreurs, astuce) => ({ erreurs, astuce });
+export const FICHES = {
+  'pompes': F(['Bassin qui tombe ou fesses en l\'air', 'Coudes écartés à 90°', 'Descente trop courte'], 'Serre fesses et ventre, coudes à 45° du corps, poitrine à un poing du sol.'),
+  'pompes-genoux': F(['Fesses en arrière', 'Tête qui plonge'], 'Ligne droite des genoux à la tête.'),
+  'pompes-inclinees': F(['Chaise qui glisse', 'Bassin cassé'], 'Cale la chaise contre un mur. Plus la surface est basse, plus c\'est dur.'),
+  'pompes-murales': F(['Pieds trop près du mur'], 'Recule les pieds pour rendre l\'exercice plus dur.'),
+  'pompes-declinees': F(['Dos creux', 'Coudes ouverts'], 'Gaine fort : les pieds surélevés augmentent la charge.'),
+  'pompes-diamant': F(['Coudes qui s\'écartent', 'Mains trop loin devant'], 'Mains sous la poitrine, coudes qui frôlent les côtes.'),
+  'pompes-archer': F(['Bras tendu qui plie', 'Bassin qui tourne'], 'Commence avec une petite amplitude.'),
+  'pompes-pike': F(['Dos rond', 'Tête qui va devant les mains'], 'Monte les fesses haut, la tête descend entre les mains.'),
+  'pompes-pike-surelevees': F(['Pieds qui glissent'], 'Plus les pieds sont hauts, plus les épaules travaillent.'),
+  'dips-chaise': F(['Épaules qui montent aux oreilles', 'Descente trop profonde'], 'Descends jusqu\'à 90° aux coudes, pas plus. Fesses près de la chaise.'),
+  'touches-epaules': F(['Bassin qui se balance'], 'Écarte un peu les pieds pour plus de stabilité.'),
+  'planche-haute': F(['Épaules qui s\'affaissent', 'Fesses trop hautes'], 'Pousse le sol comme pour l\'éloigner.'),
+  'rowing-porte': F(['Porte qui s\'ouvre vers toi', 'Tirer avec les bras seulement', 'Hanches qui cassent'], 'Vérifie que la porte s\'ouvre de l\'autre côté. Corps droit comme une planche, serre les omoplates en fin de mouvement. Plus les pieds sont près de la porte, plus c\'est dur.'),
+  'rowing-porte-un-bras': F(['Buste qui tourne'], 'Garde les épaules face à la porte.'),
+  'ytw': F(['Lever les bras avec élan', 'Hausser les épaules'], 'Petits mouvements lents, pouces vers le plafond.'),
+  'curl-serviette': F(['Coudes qui avancent', 'Pied qui ne résiste pas'], 'Coudes collés au corps, le pied freine dans les deux sens.'),
+  'anges-inverses': F(['Bras qui touchent le sol', 'Cambrer le bas du dos'], 'Front au sol, regarde le sol pendant tout l\'exercice.'),
+  'superman': F(['Lever trop haut en cambrant', 'Mouvement rapide'], 'Allonge-toi plutôt que de monter : bras et pieds loin l\'un de l\'autre.'),
+  'superman-nage': F(['Tête qui se relève'], 'Regard vers le sol, mouvements courts.'),
+  'bird-dog': F(['Dos qui tourne', 'Jambe trop haute'], 'Imagine un verre d\'eau posé sur ton dos.'),
+  'squat': F(['Genoux qui rentrent', 'Talons qui décollent', 'Dos rond'], 'Pousse les genoux vers l\'extérieur, poids sur les talons, poitrine fière.'),
+  'squat-pause': F(['Rebondir en bas'], 'Pause vraiment immobile, puis remonte fort.'),
+  'squat-saute': F(['Réception jambes tendues', 'Genoux qui rentrent à l\'atterrissage'], 'Atterris en silence, genoux souples.'),
+  'pistol-assiste': F(['Talon qui décolle', 'Genou qui rentre'], 'Aide-toi de la porte autant que nécessaire, puis de moins en moins.'),
+  'fentes-arriere': F(['Genou avant qui rentre', 'Buste penché'], 'Le genou avant reste au-dessus de la cheville.'),
+  'fentes': F(['Pas trop court', 'Genou avant qui dépasse beaucoup les orteils'], 'Fais un grand pas, descends verticalement.'),
+  'fentes-sautees': F(['Réception brutale'], 'Commence lentement, la vitesse viendra.'),
+  'squat-bulgare': F(['Pied avant trop près de la chaise', 'Poids sur la jambe arrière'], 'Le poids est sur la jambe avant, la jambe arrière ne sert qu\'à l\'équilibre.'),
+  'pont-fessier': F(['Monter en cambrant le dos', 'Pousser avec les pointes'], 'Pousse dans les talons, serre les fesses en haut.'),
+  'pont-une-jambe': F(['Bassin qui penche'], 'Garde les hanches à la même hauteur.'),
+  'chaise': F(['Cuisses trop hautes', 'Mains sur les cuisses'], 'Bras croisés, cuisses parallèles au sol.'),
+  'mollets': F(['Mouvement trop rapide', 'Amplitude partielle'], 'Monte haut, redescends lentement. Sur une marche pour plus d\'amplitude.'),
+  'gainage': F(['Fesses en l\'air', 'Bas du dos qui creuse', 'Retenir sa respiration'], 'Serre les fesses, rentre le nombril, respire calmement.'),
+  'gainage-lateral': F(['Bassin qui tombe', 'Coude loin de l\'épaule'], 'Coude sous l\'épaule, bassin haut.'),
+  'crunch': F(['Tirer sur la nuque', 'Monter trop haut'], 'Mains sur les tempes, décolle juste les omoplates.'),
+  'releve-jambes': F(['Bas du dos qui décolle'], 'Si le dos décolle, plie un peu les genoux.'),
+  'bicyclette': F(['Aller trop vite', 'Tirer sur la nuque'], 'Lentement : c\'est la rotation du buste qui compte.'),
+  'mountain-climbers': F(['Fesses en l\'air', 'Mains devant les épaules'], 'Épaules au-dessus des mains, bassin bas.'),
+  'burpees': F(['Dos qui creuse en planche', 'Réception jambes tendues'], 'Qualité d\'abord, vitesse ensuite.'),
+  'burpees-sans-saut': F(['Dos qui creuse en planche'], 'Gaine bien en planche.'),
+};

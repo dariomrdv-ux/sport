@@ -1,7 +1,7 @@
 // Logique pure : pas de DOM, pas de stockage.
 
 export const SEANCES_POUR_MONTER = 8;
-export const NIVEAU_MAX = 6;
+export const NIVEAU_MAX = 8;
 export const SEANCES_PAR_SEMAINE = 4;
 export const SEANCES_PAR_NIVEAU = 4;
 
@@ -13,7 +13,7 @@ export function etatInitial() {
 }
 
 // Une seance compte pour la semaine sauf les etirements seuls.
-export const compte = h => h.type !== 'etirements';
+export const compte = h => h.type !== 'etirements' && h.type !== 'mobilite';
 
 function indexJour(d) {
   return (d.getDay() + 6) % 7; // lundi = 0
@@ -163,7 +163,7 @@ export function finirSeance(etat, date, dureeSec) {
 export function changerNiveau(etat, delta) {
   const niveau = Math.min(NIVEAU_MAX, Math.max(1, etat.niveau + delta));
   const niveauMax = Math.max(etat.niveauMax || 1, niveau);
-  return { ...etat, niveau, niveauMax, faitesNiveau: 0, rotation: 0, ajust: 0 };
+  return { ...etat, niveau, niveauMax, faitesNiveau: 0, rotation: 0, ajust: 0, bonusExo: {} };
 }
 
 // ---------- Ressenti : trop facile / trop dur ----------
@@ -238,6 +238,7 @@ export function listeBadges(etat) {
     ['serie12', 'Inarrêtable', '12 semaines parfaites de suite', serie >= 12],
     ['niveau3', 'Intermédiaire', 'Atteindre le niveau 3', niveauMax >= 3],
     ['niveau6', 'Expert', 'Atteindre le niveau 6', niveauMax >= 6],
+    ['niveau8', 'Maître', 'Atteindre le niveau 8', niveauMax >= 8],
     ['heures5', '5 heures', '5 heures de sport au total', heures >= 5],
     ['heures20', '20 heures', '20 heures de sport au total', heures >= 20],
     ['matin', 'Lève-tôt', 'Une séance avant 8 h', prog.some(x => heureDe(x) < 8)],
@@ -461,4 +462,175 @@ export function enregistrerFinisher(etat, resultat) {
 
 export function meilleurFinisher(historique, exo) {
   return historique.reduce((m, h) => (h.finisher?.exo === exo ? Math.max(m, h.finisher.score) : m), 0);
+}
+
+// ---------- Test de niveau au depart ----------
+
+// Seuils (niveau 1 a 6) pour chaque test. On garde la mediane des trois.
+const SEUILS = {
+  pompes: [1, 6, 13, 21, 31],   // pompes classiques d'affilee
+  squats: [20, 30, 40, 50, 60],  // squats en 1 minute
+  gainage: [20, 40, 60, 90, 120], // secondes
+};
+
+function niveauPour(valeur, seuils) {
+  let n = 1;
+  for (const s of seuils) if (valeur >= s) n++;
+  return n;
+}
+
+export function niveauDepuisTest(r) {
+  const n = ['pompes', 'squats', 'gainage'].map(k => niveauPour(r[k] || 0, SEUILS[k])).sort((a, b) => a - b);
+  return n[1];
+}
+
+// ---------- Progression par exercice (double progression) ----------
+
+export const BONUS_MAX = 5;
+
+// series : [{ exo, cible, faites }] pour les exos aux repetitions de la seance.
+// Toutes les series reussies : +1 rep la prochaine fois. Plus de la moitie ratees : -1.
+export function progressionExos(bonus = {}, series) {
+  const res = { ...bonus };
+  const parExo = new Map();
+  for (const x of series) {
+    if (!parExo.has(x.exo)) parExo.set(x.exo, []);
+    parExo.get(x.exo).push(x);
+  }
+  for (const [exo, liste] of parExo) {
+    const ratees = liste.filter(x => x.faites < x.cible).length;
+    let delta = 0;
+    if (ratees === 0) delta = 1;
+    else if (ratees > liste.length / 2) delta = -1;
+    const v = Math.max(-BONUS_MAX, Math.min(BONUS_MAX, (res[exo] || 0) + delta));
+    if (v) res[exo] = v; else delete res[exo];
+  }
+  return res;
+}
+
+export function appliquerBonusExo(seance, bonus) {
+  if (!bonus || !Object.keys(bonus).length) return seance;
+  return { ...seance, exos: seance.exos.map(e => (e.reps && bonus[e.exo]) ? { ...e, reps: Math.max(1, e.reps + bonus[e.exo]) } : e) };
+}
+
+// ---------- Muscles travailles ----------
+
+// exos : liste des exos faits (un element par serie). musclesDe : id -> muscles.
+export function compterMuscles(exos, musclesDe) {
+  const res = {};
+  for (const id of exos) for (const m of musclesDe(id)) res[m] = (res[m] || 0) + 1;
+  return res;
+}
+
+export function musclesSemaine(historique, maintenant) {
+  const debut = debutSemaine(maintenant).getTime();
+  const fin = debut + 7 * 86400000;
+  const res = {};
+  for (const h of historique) {
+    const t = new Date(h.date).getTime();
+    if (t < debut || t >= fin || !h.muscles) continue;
+    for (const [m, n] of Object.entries(h.muscles)) res[m] = (res[m] || 0) + n;
+  }
+  return res;
+}
+
+// ---------- Bilans semaine et mois ----------
+
+export function bilanPeriode(historique, debut, fin) {
+  const dans = historique.filter(h => { const d = new Date(h.date); return d >= debut && d < fin; });
+  return {
+    debut, fin,
+    seances: dans.filter(compte).length,
+    minutes: Math.round(dans.reduce((t, h) => t + (h.duree || 0), 0) / 60),
+    finishers: dans.filter(h => h.finisher).length,
+  };
+}
+
+export function bilans(etat, maintenant) {
+  const s0 = debutSemaine(maintenant);
+  const s1 = new Date(s0); s1.setDate(s0.getDate() + 7);
+  const sp = new Date(s0); sp.setDate(s0.getDate() - 7);
+  const m0 = new Date(maintenant.getFullYear(), maintenant.getMonth(), 1);
+  const m1 = new Date(maintenant.getFullYear(), maintenant.getMonth() + 1, 1);
+  const mp = new Date(maintenant.getFullYear(), maintenant.getMonth() - 1, 1);
+  const h = etat.historique;
+  return {
+    semaine: { actuel: bilanPeriode(h, s0, s1), precedent: bilanPeriode(h, sp, s0) },
+    mois: { actuel: bilanPeriode(h, m0, m1), precedent: bilanPeriode(h, mp, m0) },
+  };
+}
+
+// ---------- Objectifs perso ----------
+
+export const TYPES_OBJECTIF = {
+  pompes: 'Pompes d\'affilée',
+  gainage: 'Gainage (secondes)',
+  squats: 'Squats en 1 minute',
+  poids: 'Poids (kg)',
+  seances: 'Séances ce mois-ci',
+};
+
+export function ajouterObjectif(etat, obj) {
+  return { ...etat, objectifs: [...(etat.objectifs || []), { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...obj }] };
+}
+
+export function supprimerObjectif(etat, id) {
+  return { ...etat, objectifs: (etat.objectifs || []).filter(o => o.id !== id) };
+}
+
+export function progressionObjectif(obj, etat, maintenant) {
+  let actuel = 0, pct = 0;
+  if (obj.type === 'poids') {
+    actuel = poidsActuel(etat.mesures) ?? obj.depart;
+    const total = obj.depart - obj.cible;
+    pct = total ? ((obj.depart - actuel) / total) * 100 : 100;
+  } else {
+    if (obj.type === 'seances') {
+      const m0 = new Date(maintenant.getFullYear(), maintenant.getMonth(), 1);
+      const m1 = new Date(maintenant.getFullYear(), maintenant.getMonth() + 1, 1);
+      actuel = bilanPeriode(etat.historique, m0, m1).seances;
+    } else {
+      actuel = meilleursRecords(etat.records)[obj.type] || 0;
+    }
+    pct = obj.cible ? (actuel / obj.cible) * 100 : 0;
+  }
+  pct = Math.max(0, Math.min(100, Math.round(pct)));
+  return { actuel, pct, atteint: pct >= 100 };
+}
+
+// ---------- Defi 30 jours ----------
+
+// Un jour de repos tous les 7 jours, comme dans les defis classiques.
+export const DEFIS = {
+  pompes: { nom: 'Pompes', exo: 'pompes', unite: 'pompes', depart: 5, pas: 1 },
+  squats: { nom: 'Squats', exo: 'squat', unite: 'squats', depart: 15, pas: 2 },
+  gainage: { nom: 'Gainage', exo: 'gainage', unite: 's', depart: 20, pas: 4 },
+};
+export const DUREE_DEFI = 30;
+
+export function cibleDefi(type, jour) {
+  if (jour % 7 === 0) return 0;
+  const d = DEFIS[type];
+  return d.depart + d.pas * (jour - 1);
+}
+
+export function jourDefi(defi, maintenant) {
+  const a = new Date(defi.debut);
+  const j0 = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+  const j1 = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate());
+  return Math.round((j1 - j0) / 86400000) + 1;
+}
+
+export function validerDefi(etat, maintenant) {
+  const jour = jourDefi(etat.defi, maintenant);
+  if (etat.defi.faits.includes(jour) || jour > DUREE_DEFI) return etat;
+  return { ...etat, defi: { ...etat.defi, faits: [...etat.defi.faits, jour] } };
+}
+
+// ---------- Reprise d'une seance interrompue ----------
+
+export const REPRISE_MAX_MS = 3 * 3600 * 1000;
+
+export function repriseValide(sauvegarde, maintenant) {
+  return Boolean(sauvegarde) && maintenant.getTime() - sauvegarde.maj < REPRISE_MAX_MS;
 }

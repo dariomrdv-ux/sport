@@ -8,8 +8,11 @@ import {
   remplacer, appliquerRemplacements, xpTotal, rangDe, calendrier,
   calories, poidsActuel, conseilRepos, ajouterMesure, donnerEffort,
   semaineRecup, alleger, enregistrerFinisher, meilleurFinisher,
+  niveauDepuisTest, progressionExos, appliquerBonusExo, compterMuscles, musclesSemaine,
+  bilanPeriode, bilans, progressionObjectif, ajouterObjectif, DEFIS, cibleDefi, jourDefi, validerDefi,
+  repriseValide,
 } from './logique.js';
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps, MUSCLES, FINISHERS } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps, MUSCLES, FINISHERS, FICHES, DOULEURS, SANS_SAUT } from './programme.js';
 import { aUneFigure, figure } from './figures.js';
 
 const resultats = [];
@@ -130,21 +133,21 @@ test('peutMonter : apres 8 seances', () => {
   egal(peutMonter(e), true);
 });
 
-test('peutMonter : jamais au niveau 6', () => {
-  const e = { ...etatInitial(), niveau: 6, faitesNiveau: 20 };
+test('peutMonter : jamais au niveau max (8)', () => {
+  const e = { ...etatInitial(), niveau: 8, faitesNiveau: 20 };
   egal(peutMonter(e), false);
 });
 
-test('changerNiveau : remet compteurs et borne 1..6', () => {
+test('changerNiveau : remet compteurs et borne 1..8', () => {
   let e = { ...etatInitial(), niveau: 2, faitesNiveau: 8, rotation: 3 };
   e = changerNiveau(e, 1);
   egal([e.niveau, e.faitesNiveau, e.rotation], [3, 0, 0]);
   egal(changerNiveau({ ...e, niveau: 1 }, -1).niveau, 1);
-  egal(changerNiveau({ ...e, niveau: 6 }, 1).niveau, 6);
+  egal(changerNiveau({ ...e, niveau: 8 }, 1).niveau, 8);
 });
 
-test('programme : 6 niveaux x 4 seances, exos connus', () => {
-  egal(NIVEAUX.length, 6);
+test('programme : 8 niveaux x 4 seances, exos connus', () => {
+  egal(NIVEAUX.length, 8);
   const inconnus = [];
   const voir = id => { if (!EXOS[id]) inconnus.push(id); };
   ECHAUFFEMENT.forEach(e => voir(e.exo));
@@ -157,7 +160,7 @@ test('programme : 6 niveaux x 4 seances, exos connus', () => {
 });
 
 test('programme : plus dur a chaque niveau', () => {
-  for (let i = 1; i < 6; i++) {
+  for (let i = 1; i < NIVEAUX.length; i++) {
     const a = NIVEAUX[i - 1].seances[0], b = NIVEAUX[i].seances[0];
     if (!(b.tours >= a.tours)) throw new Error('niveau ' + (i + 1));
   }
@@ -347,9 +350,9 @@ test('importer : refuse un mauvais fichier', () => {
 });
 
 test('bonus : 5 seances par niveau, exos connus', () => {
-  for (let n = 1; n <= 6; n++) {
+  for (let n = 1; n <= NIVEAUX.length; n++) {
     const b = seancesBonus(n);
-    egal(b.map(x => x.type), ['express', 'abdos', 'haut', 'jambes', 'etirements']);
+    egal(b.map(x => x.type), ['express', 'abdos', 'haut', 'jambes', 'mobilite', 'etirements']);
     b.forEach(x => [...x.seance.exos, ...x.echauffement, ...x.calme].forEach(e => { if (!EXOS[e.exo]) throw new Error(e.exo); }));
   }
   TEST_RECORDS.forEach(t => { if (!EXOS[t.exo]) throw new Error(t.exo); });
@@ -559,6 +562,113 @@ test('enregistrerFinisher : sur la derniere seance, meilleur score', () => {
   e = enregistrerFinisher(e, { exo: 'pompes', score: 25 });
   egal(meilleurFinisher(e.historique, 'pompes'), 25);
   egal(meilleurFinisher(e.historique, 'burpees'), 0);
+});
+
+// ---- Fiches, zones sensibles, sans saut ----
+test('fiches : chaque exercice des seances a sa fiche', () => {
+  const manque = new Set();
+  NIVEAUX.forEach(n => n.seances.forEach(s => s.exos.forEach(e => { if (!FICHES[e.exo]) manque.add(e.exo); })));
+  egal([...manque], []);
+  Object.values(FICHES).forEach(f => { if (!f.erreurs.length || !f.astuce) throw new Error('fiche vide'); });
+});
+
+test('douleurs et sans saut : remplacants connus et sans danger pour la zone', () => {
+  Object.values(DOULEURS).forEach(z => Object.entries(z.remplacements).forEach(([a, b]) => {
+    if (!EXOS[a] || !EXOS[b]) throw new Error(a + ' ' + b);
+    if (z.remplacements[b]) throw new Error(`${b} est lui-meme a eviter`);
+  }));
+  Object.entries(SANS_SAUT).forEach(([a, b]) => { if (!EXOS[a] || !EXOS[b] || SANS_SAUT[b]) throw new Error(a); });
+});
+
+// ---- Test de niveau au depart ----
+test('niveauDepuisTest : mediane des 3 tests', () => {
+  egal(niveauDepuisTest({ pompes: 0, squats: 15, gainage: 15 }), 1);
+  egal(niveauDepuisTest({ pompes: 10, squats: 35, gainage: 50 }), 3);
+  egal(niveauDepuisTest({ pompes: 40, squats: 70, gainage: 150 }), 6);
+  egal(niveauDepuisTest({ pompes: 0, squats: 55, gainage: 100 }), 5, 'mediane');
+});
+
+// ---- Progression par exercice ----
+test('progressionExos : +1 si toutes les series reussies, -1 si plus de la moitie ratees', () => {
+  const series = [
+    { exo: 'pompes', cible: 10, faites: 10 }, { exo: 'pompes', cible: 10, faites: 11 },
+    { exo: 'squat', cible: 12, faites: 8 }, { exo: 'squat', cible: 12, faites: 9 },
+    { exo: 'dips-chaise', cible: 8, faites: 8 }, { exo: 'dips-chaise', cible: 8, faites: 6 },
+  ];
+  egal(progressionExos({ squat: 2 }, series), { squat: 1, pompes: 1 });
+});
+
+test('progressionExos : borne +5 / -5', () => {
+  egal(progressionExos({ pompes: 5 }, [{ exo: 'pompes', cible: 15, faites: 15 }]), { pompes: 5 });
+  egal(progressionExos({ squat: -5 }, [{ exo: 'squat', cible: 5, faites: 2 }]), { squat: -5 });
+});
+
+test('appliquerBonusExo : seulement les exos aux reps, jamais sous 1', () => {
+  const s2 = appliquerBonusExo(seance, { squat: 2, gainage: 3 });
+  egal([s2.exos[0].reps, s2.exos[1].duree], [12, 30]);
+  egal(appliquerBonusExo(seance, { squat: -20 }).exos[0].reps, 1);
+});
+
+test('changerNiveau : remet la progression par exo a zero', () => {
+  egal(changerNiveau({ ...etatInitial(), bonusExo: { pompes: 3 } }, 1).bonusExo, {});
+});
+
+// ---- Muscles de la semaine ----
+test('compterMuscles et musclesSemaine', () => {
+  const musclesDe = id => ({ pompes: ['pectoraux', 'triceps'], squat: ['quadriceps'] })[id] || [];
+  egal(compterMuscles(['pompes', 'pompes', 'squat'], musclesDe), { pectoraux: 2, triceps: 2, quadriceps: 1 });
+  const h = [
+    { date: new Date(2026, 10, 30, 18).toISOString(), muscles: { pectoraux: 6 } },
+    { date: new Date(2026, 11, 2, 18).toISOString(), muscles: { pectoraux: 3, dos: 6 } },
+    { date: new Date(2026, 10, 25, 18).toISOString(), muscles: { pectoraux: 9 } },
+  ];
+  egal(musclesSemaine(h, JEUDI), { pectoraux: 9, dos: 6 });
+});
+
+// ---- Bilans ----
+test('bilanPeriode et bilans semaine / mois', () => {
+  const h = [
+    { date: new Date(2026, 10, 24, 18).toISOString(), duree: 1200, niveau: 1 },
+    { date: new Date(2026, 11, 1, 18).toISOString(), duree: 1800, niveau: 1 },
+    { date: new Date(2026, 11, 2, 18).toISOString(), duree: 600, niveau: 1, type: 'etirements' },
+  ];
+  const b = bilanPeriode(h, new Date(2026, 11, 1), new Date(2026, 11, 8));
+  egal([b.seances, b.minutes], [1, 40]);
+  const x = bilans({ ...etatInitial(), historique: h }, JEUDI);
+  egal([x.semaine.actuel.seances, x.semaine.precedent.seances], [1, 1]);
+  egal([x.mois.actuel.seances, x.mois.precedent.seances], [1, 1]);
+  egal(x.mois.precedent.debut.getMonth(), 10);
+});
+
+// ---- Objectifs ----
+test('progressionObjectif : record, poids, seances du mois', () => {
+  let e = ajouterRecord(etatInitial(), { date: '2026-11-20', pompes: 12, gainage: 50, squats: 30 });
+  egal(progressionObjectif({ type: 'pompes', cible: 20 }, e, JEUDI), { actuel: 12, pct: 60, atteint: false });
+  e = ajouterMesure(e, { date: '2026-12-01', poids: 78 });
+  egal(progressionObjectif({ type: 'poids', cible: 74, depart: 80 }, e, JEUDI), { actuel: 78, pct: 33, atteint: false });
+  e = { ...e, historique: [{ date: new Date(2026, 11, 1).toISOString(), duree: 1 }, { date: new Date(2026, 11, 2).toISOString(), duree: 1 }] };
+  egal(progressionObjectif({ type: 'seances', cible: 2 }, e, JEUDI), { actuel: 2, pct: 100, atteint: true });
+  egal(ajouterObjectif(etatInitial(), { type: 'pompes', cible: 20 }).objectifs.length, 1);
+});
+
+// ---- Defi 30 jours ----
+test('defi 30 jours : cible, jours de repos, jour courant, validation', () => {
+  egal(cibleDefi('pompes', 1), DEFIS.pompes.depart);
+  egal(cibleDefi('pompes', 7), 0, 'repos le 7e jour');
+  egal(cibleDefi('pompes', 8), DEFIS.pompes.depart + 7 * DEFIS.pompes.pas);
+  const defi = { type: 'pompes', debut: new Date(2026, 10, 30, 9).toISOString(), faits: [] };
+  egal(jourDefi(defi, JEUDI), 4);
+  egal(jourDefi(defi, new Date(2027, 0, 5)), 37);
+  const e = validerDefi({ ...etatInitial(), defi }, JEUDI);
+  egal(e.defi.faits, [4]);
+  egal(validerDefi(e, JEUDI).defi.faits, [4], 'pas deux fois');
+});
+
+// ---- Reprise d'une seance ----
+test('repriseValide : moins de 3 h', () => {
+  egal(repriseValide({ maj: JEUDI.getTime() - 3600e3, i: 5 }, JEUDI), true);
+  egal(repriseValide({ maj: JEUDI.getTime() - 4 * 3600e3, i: 5 }, JEUDI), false);
+  egal(repriseValide(null, JEUDI), false);
 });
 
 // Affichage

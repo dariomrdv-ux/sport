@@ -1,8 +1,8 @@
 // Hors ligne : reseau d'abord (pour avoir les mises a jour), cache sinon.
 // Notifications : le serveur envoie un push vide, on ecrit le texte ici.
-const CACHE = 'sport-maison-v7';
+const CACHE = 'sport-maison-v8';
 const FICHIERS = [
-  './', 'index.html', 'style.css', 'app.js', 'logique.js', 'programme.js', 'stockage.js', 'notifs.js', 'figures.js', 'voix.js',
+  './', 'index.html', 'style.css', 'app.js', 'logique.js', 'programme.js', 'stockage.js', 'notifs.js', 'figures.js', 'voix.js', 'corps.js',
   'manifest.json', 'icone.svg', 'icone-192.png', 'icone-512.png',
 ];
 
@@ -21,8 +21,10 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== self.location.origin) return;
+  // no-cache : le navigateur revalide chaque fichier, pour ne jamais melanger
+  // une ancienne et une nouvelle version apres une mise a jour.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then(rep => {
         const copie = rep.clone();
         caches.open(CACHE).then(c => c.put(e.request, copie));
