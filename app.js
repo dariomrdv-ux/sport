@@ -1028,11 +1028,11 @@ function ecranReglages() {
 
   const msg = t => { document.getElementById('sauv-msg').textContent = t; };
   document.getElementById('exporter').onclick = async () => {
-    const nom = `sport-maison-${new Date().toISOString().slice(0, 10)}.json`;
+    const nom = `fithess-${new Date().toISOString().slice(0, 10)}.json`;
     const fichier = new File([exporter(etat)], nom, { type: 'application/json' });
     try {
       if (navigator.canShare?.({ files: [fichier] })) {
-        await navigator.share({ files: [fichier], title: 'Sauvegarde Sport maison' });
+        await navigator.share({ files: [fichier], title: 'Sauvegarde Fithess' });
         msg('Sauvegarde partagée.');
         return;
       }
@@ -1867,7 +1867,7 @@ function finirTest() {
 // ---------- Bienvenue et aide ----------
 
 const DIAPOS = [
-  ['Bienvenue', 'Des séances guidées au poids du corps, 4 fois par semaine, de 17 à 40 minutes. Il te faut une chaise, une serviette et une porte. C\'est tout.'],
+  ['Bienvenue sur Fithess', 'Des séances guidées au poids du corps, 4 fois par semaine, de 17 à 40 minutes. Il te faut une chaise, une serviette et une porte. C\'est tout.'],
   ['Une séance', 'Le minuteur et la voix te guident. Pour les répétitions, appuie sur Fait, et ajuste avec - et + si tu en as fait moins ou plus. Changer remplace un exercice, Technique montre comment bien le faire.'],
   ['Tu progresses tout seul', 'Haut et bas du corps en alternance : chaque muscle travaille 2 fois par semaine. Tes répétitions et ton ressenti ajustent les séances. Après 8 séances, tu passes au niveau suivant. Une semaine plus légère toutes les 6 semaines.'],
   ['Ton niveau de départ', 'Un test de 5 minutes (pompes, gainage, squats) te place au bon niveau. En cas de problème de santé, demande l\'avis d\'un médecin avant de commencer.'],

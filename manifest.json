@@ -1,6 +1,6 @@
 {
-  "name": "Sport maison",
-  "short_name": "Sport",
+  "name": "Fithess",
+  "short_name": "Fithess",
   "description": "Séances guidées au poids du corps, avec minuteur.",
   "lang": "fr",
   "start_url": "./",
