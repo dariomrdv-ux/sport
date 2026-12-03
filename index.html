@@ -9,6 +9,14 @@
   <link rel="icon" href="icone.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icone-192.png">
   <link rel="stylesheet" href="style.css">
+  <script>
+    try {
+      const r = (JSON.parse(localStorage.getItem('sport-maison-v1')) || {}).reglages || {};
+      const t = r.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'sombre' : 'clair') : (r.theme || 'sombre');
+      document.documentElement.dataset.theme = t;
+      document.documentElement.dataset.couleur = r.couleur || 'orange';
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <main id="app"></main>

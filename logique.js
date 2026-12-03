@@ -101,7 +101,7 @@ export function etapesSeance(seance, echauffement, calme) {
       const duree = dernierExo ? seance.reposTour : seance.reposExo;
       if (duree > 0) {
         const suivant = seance.exos[dernierExo ? 0 : i + 1].exo;
-        etapes.push({ type: 'repos', duree, suivant });
+        etapes.push({ type: 'repos', duree, suivant, ...(dernierExo ? { entreTours: true } : {}) });
       }
     });
   }
@@ -306,4 +306,128 @@ export function importer(texte) {
   if (!Number.isInteger(e.niveau) || e.niveau < 1 || e.niveau > NIVEAU_MAX) throw new Error('Niveau invalide.');
   if (!Array.isArray(e.historique) || e.historique.some(h => isNaN(new Date(h?.date)))) throw new Error('Historique invalide.');
   return { ...etatInitial(), ...e };
+}
+
+// ---------- Remplacement d'exercice ----------
+
+// Remplace l'exo d'une etape. Convertit reps <-> temps si le nouvel exo
+// se fait naturellement autrement (environ 3 s par repetition).
+export function remplacer(etape, nouveau, estTemps) {
+  const res = { ...etape, exo: nouveau };
+  if (etape.duree !== undefined) {
+    // Temps garde si le nouvel exo se fait au temps, ou si l'ancien n'etait pas un exo au temps.
+    if (estTemps(nouveau) || !estTemps(etape.exo)) return res;
+    delete res.duree;
+    res.reps = Math.max(1, Math.round(etape.duree / 3));
+    return res;
+  }
+  if (!estTemps(nouveau)) return res;
+  delete res.reps;
+  res.duree = Math.max(10, Math.round((etape.reps * 3) / 5) * 5);
+  return res;
+}
+
+export function appliquerRemplacements(seance, remplacements, estTemps) {
+  if (!remplacements || !Object.keys(remplacements).length) return seance;
+  return { ...seance, exos: seance.exos.map(e => remplacements[e.exo] ? remplacer(e, remplacements[e.exo], estTemps) : e) };
+}
+
+// ---------- XP et rangs ----------
+
+export const RANGS = [
+  ['Bronze', 0], ['Argent', 1500], ['Or', 5000], ['Platine', 12000], ['Diamant', 25000], ['Légende', 50000],
+];
+
+export function xpTotal(etat) {
+  const minutes = etat.historique.reduce((s, h) => s + Math.round((h.duree || 0) / 60), 0);
+  return minutes * 10 + etat.historique.filter(compte).length * 50 + (etat.records || []).length * 100;
+}
+
+export function xpSeance(h) {
+  return Math.round((h.duree || 0) / 60) * 10 + (compte(h) ? 50 : 0);
+}
+
+export function rangDe(xp) {
+  let i = 0;
+  while (i + 1 < RANGS.length && xp >= RANGS[i + 1][1]) i++;
+  const [nom, min] = RANGS[i];
+  const suivant = RANGS[i + 1];
+  return {
+    nom, xp, min,
+    prochain: suivant ? suivant[0] : null,
+    max: suivant ? suivant[1] : null,
+    pct: suivant ? Math.round(((xp - min) / (suivant[1] - min)) * 100) : 100,
+  };
+}
+
+// ---------- Calendrier de regularite ----------
+
+// n semaines (la derniere = semaine en cours), 7 jours chacune.
+export function calendrier(historique, maintenant, n = 26) {
+  const parJour = new Map();
+  for (const h of historique) {
+    const d = new Date(h.date);
+    const cle = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    parJour.set(cle, (parJour.get(cle) || 0) + (h.duree || 0));
+  }
+  const fin = debutSemaine(maintenant);
+  const auj = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate()).getTime();
+  const semaines = [];
+  for (let w = n - 1; w >= 0; w--) {
+    const jours = [];
+    for (let j = 0; j < 7; j++) {
+      const date = new Date(fin);
+      date.setDate(fin.getDate() - 7 * w + j);
+      jours.push({ date, minutes: Math.round((parJour.get(date.getTime()) || 0) / 60), futur: date.getTime() > auj });
+    }
+    semaines.push(jours);
+  }
+  return semaines;
+}
+
+// ---------- Calories ----------
+
+export const POIDS_DEFAUT = 70;
+
+// Equivalent metabolique (MET) par type de seance.
+function met(h) {
+  if (h.type === 'etirements') return 2.5;
+  if (h.type === 'abdos') return 4;
+  if (h.type === 'express') return 7;
+  if (h.type === 'haut') return 5;
+  if (h.type === 'jambes') return 6;
+  return 5 + 0.4 * (h.niveau || 1);
+}
+
+export function calories(h, poids) {
+  return Math.round(met(h) * (poids || POIDS_DEFAUT) * ((h.duree || 0) / 3600));
+}
+
+export function poidsActuel(mesures = []) {
+  const avec = mesures.filter(m => m.poids).sort((a, b) => new Date(a.date) - new Date(b.date));
+  return avec.length ? avec[avec.length - 1].poids : null;
+}
+
+// ---------- Effort et conseil de repos ----------
+
+export function donnerEffort(etat, effort) {
+  const historique = [...etat.historique];
+  if (historique.length) historique[historique.length - 1] = { ...historique[historique.length - 1], effort };
+  return { ...etat, historique };
+}
+
+// Conseille un jour de repos de plus si la derniere seance etait a 10,
+// ou si les 3 dernieres notees font 8,5 de moyenne ou plus.
+export function conseilRepos(historique) {
+  const notes = historique.filter(h => h.effort).slice(-3).map(h => h.effort);
+  if (!notes.length) return false;
+  if (notes[notes.length - 1] >= 10) return true;
+  return notes.length === 3 && notes.reduce((a, b) => a + b, 0) / 3 >= 8.5;
+}
+
+// ---------- Mesures du corps ----------
+
+export function ajouterMesure(etat, m) {
+  const propre = Object.fromEntries(Object.entries(m).filter(([, v]) => v !== null && v !== undefined && v !== ''));
+  return { ...etat, mesures: [...(etat.mesures || []), propre] };
 }

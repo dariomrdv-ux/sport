@@ -1,10 +1,12 @@
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps } from './programme.js';
 import {
   etapesSeance, statsSemaine, prochaineSeance, peutMonter, finirSeance,
   changerNiveau, planningSemaine, changerJour, statsHistorique,
   ajusterSeance, donnerRessenti, enregistrerBonus, compte,
   listeBadges, nouveauxBadges, meilleursRecords, testDu, ajouterRecord,
   semainesGraphique, exporter, importer,
+  remplacer, appliquerRemplacements, xpTotal, xpSeance, rangDe, calendrier,
+  calories, poidsActuel, conseilRepos, ajouterMesure, donnerEffort,
   SEANCES_POUR_MONTER, SEANCES_PAR_SEMAINE, NIVEAU_MAX,
 } from './logique.js';
 import { charger, sauver } from './stockage.js';
@@ -28,14 +30,19 @@ const ONGLETS = [['accueil', 'Accueil'], ['planning', 'Planning'], ['progres', '
 
 // ---------- Utilitaires ----------
 
-const reglages = () => ({ voix: true, bips: true, relance: true, ...(etat.reglages || {}) });
+const reglages = () => ({ voix: true, bips: true, relance: true, hydratation: true, theme: 'sombre', couleur: 'orange', ...(etat.reglages || {}) });
 
 function seanceDe(niveau, index) {
   return NIVEAUX[niveau - 1].seances[index];
 }
 
+// Seance du programme avec ajustement (ressenti) et exos remplaces.
 function seanceProgramme(index) {
-  return ajusterSeance(seanceDe(etat.niveau, index), etat.ajust || 0);
+  return personnaliser(seanceDe(etat.niveau, index));
+}
+
+function personnaliser(seance) {
+  return appliquerRemplacements(ajusterSeance(seance, etat.ajust || 0), etat.remplacements, estTemps);
 }
 
 function nomHisto(h) {
@@ -92,6 +99,21 @@ const ICONES = {
   reglages: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   badge: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/></svg>',
 };
+
+// ---------- Theme ----------
+
+const COULEURS = { orange: '#ff7a1a', bleu: '#3d8bfd', vert: '#2fbf71', violet: '#9b6dff', rose: '#ff5c8a', rouge: '#f04848' };
+const sombreSysteme = window.matchMedia('(prefers-color-scheme: dark)');
+
+function appliquerTheme() {
+  const r = reglages();
+  const theme = r.theme === 'auto' ? (sombreSysteme.matches ? 'sombre' : 'clair') : r.theme;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.couleur = r.couleur;
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.content = theme === 'clair' ? '#f4f5f7' : '#111418';
+}
+sombreSysteme.addEventListener?.('change', appliquerTheme);
 
 // ---------- Son, vibration, ecran allume ----------
 
@@ -239,6 +261,12 @@ function accueil() {
       </div>
     </section>` : ''}
 
+    ${conseilRepos(etat.historique) && auj.statut !== 'fait' ? `
+    <section class="carte bandeau-repos">
+      <p class="gros">Pense à récupérer</p>
+      <p class="petit">Tes dernières séances étaient très dures. Un jour de repos en plus te fera progresser plus vite.</p>
+    </section>` : ''}
+
     ${testAFaire ? `
     <section class="carte bandeau">
       <p class="gros">Test de records</p>
@@ -283,7 +311,7 @@ function accueil() {
   app.querySelectorAll('[data-bonus]').forEach(b => {
     b.onclick = () => {
       const d = bonus[Number(b.dataset.bonus)];
-      const s = d.type === 'etirements' ? d.seance : ajusterSeance(d.seance, etat.ajust || 0);
+      const s = d.type === 'etirements' ? d.seance : personnaliser(d.seance);
       lancerSeance({ ...d, seance: s });
     };
   });
@@ -437,6 +465,66 @@ function graphique(semaines, cle, objectif, unite) {
     </svg>`;
 }
 
+function calendrierHtml() {
+  const sem = calendrier(etat.historique, new Date(), 26);
+  const niveau = m => m === 0 ? 0 : m < 15 ? 1 : m < 30 ? 2 : 3;
+  const mois = [];
+  sem.forEach((w, i) => { if (w[0].date.getDate() <= 7) mois.push([i, formatDate(w[0].date, { month: 'short' })]); });
+  const jours = sem.flat().filter(j => !j.futur);
+  const actifs = jours.filter(j => j.minutes > 0).length;
+  return `
+    <div class="calendrier" style="grid-template-columns: repeat(${sem.length}, 1fr)">
+      ${sem.map(w => `<div class="cal-col">${w.map(j => `<span class="cal-j n${j.futur ? 'f' : niveau(j.minutes)}" title="${formatDate(j.date)} : ${j.minutes} min"></span>`).join('')}</div>`).join('')}
+    </div>
+    <div class="cal-mois" style="grid-template-columns: repeat(${sem.length}, 1fr)">
+      ${mois.map(([i, m]) => `<span style="grid-column:${i + 1} / span 4">${m}</span>`).join('')}
+    </div>
+    <div class="ligne-stat">
+      <span class="petit">${actifs} jour${actifs > 1 ? 's' : ''} actif${actifs > 1 ? 's' : ''} sur 6 mois</span>
+      <span class="cal-legende petit">moins <span class="cal-j n0"></span><span class="cal-j n1"></span><span class="cal-j n2"></span><span class="cal-j n3"></span> plus</span>
+    </div>`;
+}
+
+function courbe(points, unite) {
+  if (points.length < 2) return '';
+  const L = 320, H = 110;
+  const vals = points.map(p => p.v);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const marge = Math.max(1, (max - min) * 0.2);
+  const y = v => 12 + (1 - (v - (min - marge)) / (max - min + 2 * marge)) * (H - 34);
+  const x = i => 16 + (i / (points.length - 1)) * (L - 32);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
+  return `<svg class="graph" viewBox="0 0 ${L} ${H}" role="img" aria-label="Évolution ${unite}">
+    <path d="${d}" class="g-ligne"/>
+    ${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="4" class="g-point"/>`).join('')}
+    <text x="${x(0)}" y="${y(points[0].v) - 9}" class="g-val">${points[0].v}</text>
+    <text x="${x(points.length - 1)}" y="${y(points[points.length - 1].v) - 9}" class="g-val">${points[points.length - 1].v}</text>
+    <text x="0" y="${H - 4}" class="g-axe">${formatDate(points[0].date, { day: 'numeric', month: 'short' })}</text>
+    <text x="${L}" y="${H - 4}" class="g-axe" text-anchor="end">${formatDate(points[points.length - 1].date, { day: 'numeric', month: 'short' })}</text>
+  </svg>`;
+}
+
+function corpsHtml() {
+  const mesures = [...(etat.mesures || [])].sort((a, b) => new Date(a.date) - new Date(b.date));
+  const serie = cle => mesures.filter(m => m[cle]).map(m => ({ date: m.date, v: m[cle] }));
+  const der = cle => { const x = serie(cle); return x.length ? x[x.length - 1].v : ''; };
+  const poids = serie('poids');
+  return `
+    <form id="form-mesure" class="mesures">
+      <label><span class="petit">Poids (kg)</span><input name="poids" type="number" inputmode="decimal" step="0.1" min="20" max="300" placeholder="${der('poids') || '70'}"></label>
+      <label><span class="petit">Taille (cm)</span><input name="taille" type="number" inputmode="decimal" step="0.5" min="30" max="250" placeholder="${der('taille') || 'tour'}"></label>
+      <label><span class="petit">Bras (cm)</span><input name="bras" type="number" inputmode="decimal" step="0.5" min="10" max="80" placeholder="${der('bras') || 'tour'}"></label>
+      <button class="principal moyen" type="submit">Enregistrer</button>
+    </form>
+    <p id="mesure-msg" class="petit"></p>
+    ${poids.length >= 2 ? `<p class="petit">Poids</p>${courbe(poids, 'du poids')}` : ''}
+    ${serie('taille').length >= 2 ? `<p class="petit">Tour de taille</p>${courbe(serie('taille'), 'du tour de taille')}` : ''}
+    ${serie('bras').length >= 2 ? `<p class="petit">Tour de bras</p>${courbe(serie('bras'), 'du tour de bras')}` : ''}
+    ${mesures.length ? `<ul class="liste-exos petit-liste">
+      ${[...mesures].reverse().slice(0, 5).map(m => `<li><span>${formatDate(m.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span><span>${[m.poids && `${m.poids} kg`, m.taille && `taille ${m.taille} cm`, m.bras && `bras ${m.bras} cm`].filter(Boolean).join(' &middot; ')}</span></li>`).join('')}
+    </ul>` : '<p class="petit">Facultatif. Ton poids sert aussi à mieux estimer les calories.</p>'}`;
+}
+
 function progres() {
   const semaines = semainesGraphique(etat.historique, new Date(), 12);
   const records = etat.records || [];
@@ -446,9 +534,25 @@ function progres() {
   const obtenus = badges.filter(b => b.obtenu).length;
   const testAFaire = testDu(etat, new Date());
 
+  const rang = rangDe(xpTotal(etat));
+
   app.className = 'avec-nav';
   app.innerHTML = `
     <header><h1 class="titre-niveau">Progrès</h1></header>
+
+    <section class="carte rang">
+      <div class="ligne-stat centre-v">
+        <div><p class="petit">Ton rang</p><p class="rang-nom">${rang.nom}</p></div>
+        <span class="gros">${rang.xp.toLocaleString('fr-FR')} XP</span>
+      </div>
+      <div class="barre"><div style="width:${rang.pct}%"></div></div>
+      <p class="petit">${rang.prochain ? `${(rang.max - rang.xp).toLocaleString('fr-FR')} XP avant ${rang.prochain}` : 'Rang maximum atteint.'}</p>
+    </section>
+
+    <section class="carte">
+      <h2>Régularité</h2>
+      ${calendrierHtml()}
+    </section>
 
     <section class="carte">
       <div class="ligne-stat"><h2>Séances par semaine</h2><span class="petit">objectif ${SEANCES_PAR_SEMAINE}</span></div>
@@ -475,6 +579,11 @@ function progres() {
     </section>
 
     <section class="carte">
+      <h2>Corps</h2>
+      ${corpsHtml()}
+    </section>
+
+    <section class="carte">
       <div class="ligne-stat"><h2>Badges</h2><span class="petit">${obtenus} / ${badges.length}</span></div>
       <div class="badges">
         ${badges.map(b => `
@@ -487,6 +596,18 @@ function progres() {
     </section>
   `;
   document.getElementById('test-go').onclick = lancerTest;
+  document.getElementById('form-mesure').onsubmit = ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const num = k => { const v = parseFloat(String(f.get(k)).replace(',', '.')); return Number.isFinite(v) && v > 0 ? v : null; };
+    const m = { date: new Date().toISOString(), poids: num('poids'), taille: num('taille'), bras: num('bras') };
+    if (!m.poids && !m.taille && !m.bras) {
+      document.getElementById('mesure-msg').textContent = 'Remplis au moins une valeur.';
+      return;
+    }
+    majEtat(ajouterMesure(etat, m));
+    progres();
+  };
 }
 
 // ---------- Historique ----------
@@ -494,14 +615,16 @@ function progres() {
 function historique() {
   const s = statsHistorique(etat.historique, new Date());
   const RESSENTI = { facile: 'Trop facile', bien: 'Bien', dur: 'Trop dur' };
+  const poids = poidsActuel(etat.mesures);
   app.className = 'avec-nav';
   app.innerHTML = `
     <header><h1 class="titre-niveau">Historique</h1></header>
 
-    <section class="tuiles">
+    <section class="tuiles tuiles-4">
       <div class="tuile"><span class="gros">${s.total}</span><span class="petit">séances</span></div>
       <div class="tuile"><span class="gros">${formatDuree(s.dureeTotale)}</span><span class="petit">au total</span></div>
       <div class="tuile"><span class="gros">${s.serie}</span><span class="petit">semaine${s.serie > 1 ? 's' : ''} de suite</span></div>
+      <div class="tuile"><span class="gros">${etat.historique.reduce((t, h) => t + calories(h, poids), 0).toLocaleString('fr-FR')}</span><span class="petit">kcal environ</span></div>
     </section>
 
     ${s.semaines.length === 0
@@ -522,9 +645,9 @@ function historique() {
                   <span class="lettre ${h.type ? 'bonus-l' : ''}">${h.index !== undefined && !h.type ? LETTRES[h.index] : '+'}</span>
                   <span class="histo-info">
                     <b>${nomHisto(h)}</b>
-                    <span class="petit">${formatDate(h.date, { weekday: 'long', day: 'numeric', month: 'short' })} &middot; niveau ${h.niveau}${h.ressenti ? ` &middot; ${RESSENTI[h.ressenti]}` : ''}</span>
+                    <span class="petit">${formatDate(h.date, { weekday: 'long', day: 'numeric', month: 'short' })} &middot; niveau ${h.niveau}${h.ressenti ? ` &middot; ${RESSENTI[h.ressenti]}` : ''}${h.effort ? ` &middot; effort ${h.effort}/10` : ''}</span>
                   </span>
-                  <span class="petit">${formatMinutes(h.duree)}</span>
+                  <span class="petit droite">${formatMinutes(h.duree)}<br>${calories(h, poids)} kcal</span>
                 </li>`).join('')}
             </ul>
           </section>`;
@@ -556,9 +679,20 @@ function ecranReglages() {
     </header>
 
     <section class="carte">
+      <h2>Apparence</h2>
+      <div class="segments">
+        ${[['sombre', 'Sombre'], ['clair', 'Clair'], ['auto', 'Auto']].map(([v, n]) => `<button data-theme-choix="${v}" class="${r.theme === v ? 'actif' : ''}">${n}</button>`).join('')}
+      </div>
+      <div class="pastilles">
+        ${Object.entries(COULEURS).map(([nom, c]) => `<button data-couleur-choix="${nom}" class="${r.couleur === nom ? 'actif' : ''}" style="background:${c}" aria-label="${nom}"></button>`).join('')}
+      </div>
+    </section>
+
+    <section class="carte">
       <h2>Pendant la séance</h2>
       ${interrupteur('voix', 'Voix', voix.voixPossible() ? 'Annonce les exercices et compte 3, 2, 1.' : 'Pas disponible sur cet appareil.')}
       ${interrupteur('bips', 'Bips', 'Petits sons aux changements.')}
+      ${interrupteur('hydratation', 'Hydratation', 'Rappel de boire pendant le repos entre deux tours.')}
       <button id="essai-voix">Essayer la voix</button>
     </section>
 
@@ -574,6 +708,14 @@ function ecranReglages() {
         <button id="niveaux">Changer de niveau</button>
         ${etat.ajust ? '<button id="raz-ajust">Annuler l\'ajustement</button>' : ''}
       </div>
+    </section>
+
+    <section class="carte">
+      <h2>Exercices remplacés</h2>
+      ${Object.keys(etat.remplacements || {}).length ? `
+      <ul class="liste-exos remplacements">
+        ${Object.entries(etat.remplacements).map(([a, b]) => `<li><span>${EXOS[a].nom} &rarr; <b>${EXOS[b].nom}</b></span><button class="lien" data-annuler-rempl="${a}">Annuler</button></li>`).join('')}
+      </ul>` : '<p class="petit">Aucun. Pendant une séance, le bouton Changer permet de remplacer un exercice.</p>'}
     </section>
 
     <section class="carte">
@@ -593,6 +735,20 @@ function ecranReglages() {
     c.onchange = () => {
       majEtat({ ...etat, reglages: { ...reglages(), [c.dataset.reglage]: c.checked } });
       if (c.dataset.reglage === 'relance') synchroniserNotifs();
+    };
+  });
+  app.querySelectorAll('[data-theme-choix]').forEach(b => {
+    b.onclick = () => { majEtat({ ...etat, reglages: { ...reglages(), theme: b.dataset.themeChoix } }); appliquerTheme(); ecranReglages(); };
+  });
+  app.querySelectorAll('[data-couleur-choix]').forEach(b => {
+    b.onclick = () => { majEtat({ ...etat, reglages: { ...reglages(), couleur: b.dataset.couleurChoix } }); appliquerTheme(); ecranReglages(); };
+  });
+  app.querySelectorAll('[data-annuler-rempl]').forEach(b => {
+    b.onclick = () => {
+      const r = { ...etat.remplacements };
+      delete r[b.dataset.annulerRempl];
+      majEtat({ ...etat, remplacements: r });
+      ecranReglages();
     };
   });
   document.getElementById('essai-voix').onclick = () => voix.parler('Pompes. 12 répétitions. Allez !');
@@ -628,6 +784,7 @@ function ecranReglages() {
       const n = nouveau.historique.length;
       if (!confirm(`Remplacer tes données actuelles par cette sauvegarde (${n} séance${n > 1 ? 's' : ''}) ?`)) return;
       majEtat({ ...nouveau, notifsActives: etat.notifsActives });
+      appliquerTheme();
       msg('Sauvegarde restaurée.');
       synchroniserNotifs();
     } catch (e) {
@@ -690,7 +847,7 @@ function arreterSeance() {
 function annonce(e) {
   const nom = e.exo ? EXOS[e.exo].nom : '';
   if (e.type === 'pret') return `Prêt ? Premier exercice : ${nom}.`;
-  if (e.type === 'repos') return `Repos. Ensuite, ${EXOS[e.suivant].nom}.`;
+  if (e.type === 'repos') return `Repos. ${e.entreTours && reglages().hydratation ? 'Bois un peu d\'eau. ' : ''}Ensuite, ${EXOS[e.suivant].nom}.`;
   if (e.duree) return `${nom}. ${e.duree} secondes.`;
   return `${nom}. ${e.reps} répétitions${EXOS[e.exo].cote ? ' par côté' : ''}.`;
 }
@@ -749,6 +906,7 @@ function afficherEtape() {
     titre = 'Repos';
     consigne = '';
     centre = `<div id="chrono" class="minuteur">${e.duree}</div>
+      ${e.entreTours && reglages().hydratation ? '<p class="eau">Bois une gorgée d\'eau.</p>' : ''}
       <p class="suivant">Ensuite : <b>${EXOS[e.suivant].nom}</b></p>`;
     dessin = `<div class="dessin petit-dessin">${figure(e.suivant)}</div>`;
   } else if (e.type === 'pret') {
@@ -787,10 +945,23 @@ function afficherEtape() {
         : `<button id="fait" class="principal">Fait</button>`}
       <div class="rangee">
         <button id="quitter">Quitter</button>
+        ${e.type === 'repos' ? '<button id="plus15">+15 s</button>' : ''}
+        ${e.exo && e.type !== 'repos' && e.type !== 'pret' && alternatives(e.exo).length ? '<button id="changer">Changer</button>' : ''}
         <button id="passer">Passer</button>
       </div>
     </div>
   `;
+
+  const plus15 = document.getElementById('plus15');
+  if (plus15) plus15.onclick = () => {
+    if (run.pause) run.restant += 15000; else run.fin += 15000;
+    e.duree += 15;
+    const el = document.getElementById('chrono');
+    if (el) el.textContent = Math.ceil((run.pause ? run.restant : run.fin - Date.now()) / 1000);
+    run.dernierBip = null;
+  };
+  const changer = document.getElementById('changer');
+  if (changer) changer.onclick = choisirRemplacant;
 
   if (e.duree) {
     document.getElementById('pause').onclick = basculerPause;
@@ -800,6 +971,62 @@ function afficherEtape() {
   }
   document.getElementById('passer').onclick = etapeSuivante;
   document.getElementById('quitter').onclick = () => history.back();
+}
+
+// Remplacer l'exercice en cours (pour aujourd'hui ou pour toujours).
+function choisirRemplacant() {
+  const e = run.etapes[run.i];
+  const etaitEnPause = run.pause;
+  if (!run.pause && e.duree) { run.restant = Math.max(0, run.fin - Date.now()); }
+  run.pause = true;
+  voix.taire();
+  const options = alternatives(e.exo);
+  let toujours = false;
+
+  app.className = 'seance';
+  app.innerHTML = `
+    <div class="seance-haut">
+      <div class="ligne-stat centre-v">
+        <h1 class="titre-niveau">Remplacer</h1>
+        <button id="annuler" class="lien">Annuler</button>
+      </div>
+      <p class="petit">${EXOS[e.exo].nom} : choisis un exercice qui travaille la même zone.</p>
+    </div>
+    <div class="choix-exos">
+      ${options.map(id => `
+        <button class="choix-exo" data-exo="${id}">
+          <span class="vignette">${figure(id)}</span>
+          <span><b>${EXOS[id].nom}</b><span class="petit">${texteQuantite(remplacer(e, id, estTemps))}</span></span>
+        </button>`).join('')}
+    </div>
+    ${e.type === 'exo' ? `
+    <label class="reglage">
+      <span><b>Toujours remplacer</b><span class="petit">Dans toutes les prochaines séances aussi.</span></span>
+      <input type="checkbox" id="toujours">
+    </label>` : ''}
+  `;
+  const caseToujours = document.getElementById('toujours');
+  if (caseToujours) caseToujours.onchange = ev => { toujours = ev.target.checked; };
+  document.getElementById('annuler').onclick = () => {
+    run.pause = etaitEnPause;
+    if (!run.pause && e.duree) run.fin = Date.now() + run.restant;
+    afficherEtape();
+  };
+  app.querySelectorAll('[data-exo]').forEach(b => {
+    b.onclick = () => {
+      const nouveau = b.dataset.exo;
+      const ancien = e.exo;
+      const origine = e.origine || Object.keys(etat.remplacements || {}).find(k => etat.remplacements[k] === ancien) || ancien;
+      for (let k = run.i; k < run.etapes.length; k++) {
+        const x = run.etapes[k];
+        if (x.exo === ancien) run.etapes[k] = { ...remplacer(x, nouveau, estTemps), origine };
+        if (x.suivant === ancien) run.etapes[k] = { ...x, suivant: nouveau };
+      }
+      if (toujours) majEtat({ ...etat, remplacements: { ...(etat.remplacements || {}), [origine]: nouveau } });
+      run.pause = false;
+      demarrerEtape();
+    };
+  });
 }
 
 function basculerPause() {
@@ -830,6 +1057,9 @@ function terminerSeance() {
 
   const sem = statsSemaine(etat.historique, new Date());
   const demanderRessenti = def.type !== 'etirements';
+  const derniere = etat.historique[etat.historique.length - 1];
+  const rangAvant = rangDe(xpTotal(avant)).nom;
+  const rangApres = rangDe(xpTotal(etat));
   app.className = 'seance';
   app.innerHTML = `
     <div></div>
@@ -837,13 +1067,22 @@ function terminerSeance() {
       <span class="etiquette">Terminé</span>
       <h1 class="nom-exo">Bravo</h1>
       <p class="consigne">${def.nom} &middot; ${formatMinutes(duree)}</p>
+      <div class="gains">
+        <span><b>+${xpSeance(derniere)}</b> XP</span>
+        <span><b>${calories(derniere, poidsActuel(etat.mesures))}</b> kcal environ</span>
+      </div>
+      ${rangApres.nom !== rangAvant ? `<p class="consigne accent">Nouveau rang : ${rangApres.nom}</p>` : ''}
       ${def.type !== 'etirements' ? `<p class="consigne">Cette semaine : ${sem.faites} / ${SEANCES_PAR_SEMAINE}</p>` : ''}
       ${peutMonter(etat) && def.type === 'programme' ? '<p class="consigne accent">Niveau terminé. Tu peux passer au suivant.</p>' : ''}
       ${gagnes.map(b => `<div class="badge obtenu nouveau">${ICONES.badge}<b>Nouveau badge : ${b.nom}</b><span class="petit">${b.desc}</span></div>`).join('')}
     </div>
     ${demanderRessenti ? `
     <div class="seance-bas">
-      <p class="petit centre">C'était comment ?</p>
+      <p class="petit centre">Effort ressenti (1 = facile, 10 = à fond)</p>
+      <div class="effort">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-effort="${n}">${n}</button>`).join('')}
+      </div>
+      <p class="petit centre">Et pour la prochaine fois ?</p>
       <div class="rangee">
         <button data-ressenti="facile">Trop facile</button>
         <button data-ressenti="bien" class="principal moyen">Bien</button>
@@ -852,8 +1091,20 @@ function terminerSeance() {
     </div>` : '<button id="fini" class="principal">Retour à l\'accueil</button>'}
   `;
   const fin = () => { onglet = 'accueil'; history.back(); };
+  let effort = null;
+  app.querySelectorAll('[data-effort]').forEach(b => {
+    b.onclick = () => {
+      effort = Number(b.dataset.effort);
+      app.querySelectorAll('[data-effort]').forEach(x => x.classList.toggle('actif', x === b));
+    };
+  });
   app.querySelectorAll('[data-ressenti]').forEach(b => {
-    b.onclick = () => { majEtat(donnerRessenti(etat, b.dataset.ressenti)); fin(); };
+    b.onclick = () => {
+      let e = donnerRessenti(etat, b.dataset.ressenti);
+      if (effort) e = donnerEffort(e, effort);
+      majEtat(e);
+      fin();
+    };
   });
   const fini = document.getElementById('fini');
   if (fini) fini.onclick = fin;
@@ -997,6 +1248,7 @@ function finirTest() {
 
 // ---------- Demarrage ----------
 
+appliquerTheme();
 history.replaceState({ ecran: 'accueil' }, '');
 afficherOnglet();
 memoriserInfosNotif();

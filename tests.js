@@ -5,8 +5,10 @@ import {
   ajusterSeance, donnerRessenti, enregistrerBonus, compte,
   listeBadges, nouveauxBadges, meilleursRecords, testDu, ajouterRecord,
   semainesGraphique, exporter, importer,
+  remplacer, appliquerRemplacements, xpTotal, rangDe, calendrier,
+  calories, poidsActuel, conseilRepos, ajouterMesure, donnerEffort,
 } from './logique.js';
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps } from './programme.js';
 import { aUneFigure, figure } from './figures.js';
 
 const resultats = [];
@@ -356,6 +358,83 @@ test('figures : chaque exercice a son animation', () => {
   const manque = Object.keys(EXOS).filter(id => !aUneFigure(id));
   egal(manque, []);
   if (!figure('pompes').includes('<animate')) throw new Error('pas anime');
+});
+
+// ---- Remplacement d'exercice ----
+test('alternatives : meme zone, sans l exo lui-meme', () => {
+  const a = alternatives('pompes');
+  if (!a.includes('pompes-genoux') || a.includes('pompes') || a.includes('squat')) throw new Error(a.join(','));
+  Object.keys(EXOS).forEach(id => { if (!Array.isArray(alternatives(id))) throw new Error(id); });
+});
+
+test('remplacer : garde le type, convertit reps et temps', () => {
+  egal(remplacer({ type: 'exo', exo: 'pompes', reps: 12, tour: 1 }, 'pompes-genoux', estTemps), { type: 'exo', exo: 'pompes-genoux', reps: 12, tour: 1 });
+  egal(remplacer({ exo: 'squat', reps: 12 }, 'chaise', estTemps), { exo: 'chaise', duree: 35 });
+  egal(remplacer({ exo: 'gainage', duree: 30 }, 'crunch', estTemps), { exo: 'crunch', reps: 10 });
+});
+
+test('appliquerRemplacements : remplace partout dans la seance', () => {
+  const s = appliquerRemplacements(seance, { squat: 'fentes' }, estTemps);
+  egal(s.exos[0].exo, 'fentes');
+  egal(appliquerRemplacements(seance, {}, estTemps), seance);
+});
+
+// ---- XP et rangs ----
+test('xpTotal : 10 par minute, 50 par seance, 100 par test', () => {
+  const e = { ...etatInitial(), historique: [{ date: new Date(2026, 10, 2).toISOString(), duree: 1200 }], records: [{ date: '2026-11-02' }] };
+  egal(xpTotal(e), 200 + 50 + 100);
+});
+
+test('rangDe : rang, prochain, pourcentage', () => {
+  egal(rangDe(0).nom, 'Bronze');
+  const r = rangDe(3250);
+  egal([r.nom, r.prochain, r.pct], ['Argent', 'Or', 50]);
+  egal(rangDe(999999).prochain, null);
+});
+
+// ---- Calendrier ----
+test('calendrier : semaines completes, minutes par jour, jours futurs', () => {
+  const h = [{ date: new Date(2026, 11, 1, 18).toISOString(), duree: 1200 }, { date: new Date(2026, 11, 1, 20).toISOString(), duree: 600 }];
+  const c = calendrier(h, JEUDI, 4);
+  egal(c.length, 4);
+  egal(c[3][1].minutes, 30);       // mardi 1 dec
+  egal(c[3][4].futur, true);       // vendredi
+  egal(c[3][3].futur, false);      // aujourd'hui
+  egal(c[0][0].date.getDate(), 9); // lundi 9 nov
+});
+
+// ---- Calories ----
+test('calories : MET x poids x heures', () => {
+  egal(calories({ duree: 1800, niveau: 1 }, 70), 189);                 // programme niv 1 : MET 5.4
+  egal(calories({ duree: 1800, type: 'etirements' }, 70), 88);
+  egal(poidsActuel([{ date: '2026-11-01', poids: 80 }, { date: '2026-11-20', taille: 90 }, { date: '2026-11-10', poids: 78 }]), 78);
+  egal(poidsActuel([]), null);
+});
+
+// ---- Effort ----
+test('donnerEffort : note la derniere seance', () => {
+  const e = donnerEffort(finirSeance(etatInitial(), new Date(), 100), 8);
+  egal(e.historique[0].effort, 8);
+});
+
+test('conseilRepos : fatigue forte recente', () => {
+  const h = efforts => efforts.map((effort, i) => ({ date: new Date(2026, 11, 1 + i).toISOString(), effort }));
+  egal(conseilRepos(h([5, 6, 7])), false);
+  egal(conseilRepos(h([5, 6, 10])), true);
+  egal(conseilRepos(h([9, 8, 9])), true);
+  egal(conseilRepos(h([])), false);
+});
+
+// ---- Mesures ----
+test('ajouterMesure : ignore les champs vides', () => {
+  const e = ajouterMesure(etatInitial(), { date: '2026-12-03', poids: 72.5, taille: null, bras: undefined });
+  egal(e.mesures, [{ date: '2026-12-03', poids: 72.5 }]);
+});
+
+// ---- Hydratation ----
+test('etapesSeance : marque le repos entre tours', () => {
+  const e = etapesSeance(seance, [], []);
+  egal(e.filter(x => x.type === 'repos').map(x => Boolean(x.entreTours)), [false, true, false]);
 });
 
 // Affichage

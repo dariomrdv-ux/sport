@@ -202,3 +202,33 @@ export const TEST_RECORDS = [
   { cle: 'gainage', exo: 'gainage', mode: 'chrono', consigne: 'Tiens le plus longtemps possible. Appuie sur Stop quand tu lâches.' },
   { cle: 'squats', exo: 'squat', mode: 'minute', consigne: 'Un maximum de squats en 1 minute. Compte-les.' },
 ];
+
+// ---------- Remplacement d'exercices ----------
+
+// Zone travaillee par chaque exercice (pour proposer un remplacant).
+const ZONES = {
+  pousser: ['pompes-murales', 'pompes-genoux', 'pompes', 'pompes-declinees', 'dips-chaise'],
+  epaules: ['touches-epaules', 'mountain-climbers', 'gainage'],
+  dos: ['superman', 'pont-fessier'],
+  jambes: ['squat', 'squat-pause', 'squat-saute', 'fentes-arriere', 'fentes', 'fentes-sautees', 'chaise', 'pont-fessier', 'pont-une-jambe', 'mollets'],
+  abdos: ['gainage', 'gainage-lateral', 'crunch', 'releve-jambes', 'mountain-climbers'],
+  cardio: ['marche-genoux', 'montees-genoux', 'jumping-doux', 'jumping', 'patineur', 'burpees-sans-saut', 'burpees', 'mountain-climbers'],
+  echauffement: ['rotations-bras', 'rotations-hanches', 'marche-genoux', 'jumping-doux', 'squat'],
+  etirement: ['etirement-quadri', 'etirement-ischio', 'etirement-pecs', 'posture-enfant', 'respiration', 'chat-vache', 'fente-basse', 'etirement-epaules', 'rotation-buste', 'papillon'],
+};
+
+export function alternatives(exo) {
+  const res = new Set();
+  for (const liste of Object.values(ZONES)) if (liste.includes(exo)) liste.forEach(x => res.add(x));
+  res.delete(exo);
+  return [...res];
+}
+
+// Exercices qui se font naturellement au temps (pas aux repetitions).
+const A_TEMPS = new Set(['gainage', 'gainage-lateral', 'chaise', 'touches-epaules', 'mountain-climbers',
+  'marche-genoux', 'montees-genoux', 'jumping-doux', 'jumping', 'patineur', 'burpees-sans-saut', 'burpees',
+  'rotations-bras', 'rotations-hanches', ...ZONES.etirement]);
+
+export function estTemps(exo) {
+  return A_TEMPS.has(exo);
+}
