@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Tests</title></head>
+<body>
+<p>Chargement...</p>
+<script type="module" src="./tests.js"></script>
+<script>
+  window.addEventListener('error', e => { document.body.innerHTML = '<h1 id="bilan">ERREUR</h1><pre>' + e.message + '</pre>'; });
+</script>
+</body>
+</html>
