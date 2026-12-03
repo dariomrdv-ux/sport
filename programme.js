@@ -1,14 +1,15 @@
 // Programme : exercices, niveaux, seances.
 //
-// Principes (voir l'ecran "Le programme" dans l'appli) :
-// - 4 seances par semaine, une zone par seance : Pousser, Jambes, Tirer, Abdos et cardio.
-//   Chaque groupe musculaire est travaille une fois par semaine en volume, et se repose
-//   au moins 72 h. Deux seances qui se suivent ne touchent jamais les memes muscles.
+// Principes (sources dans l'ecran "Le programme" de l'appli) :
+// - Decoupage haut / bas sur 4 seances : chaque groupe musculaire travaille 2 fois
+//   par semaine (OMS 2020, ACSM 2026), et deux seances qui se suivent ne touchent
+//   jamais les memes muscles.
+// - Chaque seance est differente : A met l'accent sur pousser, C sur tirer,
+//   B sur la force des jambes, D sur les fessiers, les mollets et le cardio.
 // - Equilibre pousser / tirer : autant de travail pour le dos que pour les pectoraux.
-// - Surcharge progressive : 6 niveaux (plus de tours, de reps, d'exos plus durs) et
-//   ajustement selon le ressenti.
-// - Semaine allegee toutes les 6 semaines d'entrainement.
-// - Echauffement et retour au calme adaptes a la zone du jour.
+// - Surcharge progressive : 6 niveaux et ajustement selon le ressenti.
+// - Repos de 60 s entre exercices, 90 s entre tours (Singer 2024).
+// - Semaine allegee toutes les 6 semaines d'entrainement (Bell 2023).
 
 // Groupes musculaires suivis. Le test "tous les muscles" verifie qu'aucun n'est oublie.
 export const MUSCLES = ['pectoraux', 'epaules', 'triceps', 'quadriceps', 'fessiers', 'ischios', 'mollets',
@@ -51,10 +52,10 @@ export const EXOS = {
   'rowing-porte':      { nom: 'Rowing à la porte', consigne: 'Serviette autour de la poignée d\'une porte fermée qui s\'ouvre de l\'autre côté. Pieds près de la porte, penche-toi en arrière bras tendus, tire la poitrine vers la porte en serrant les omoplates.', muscles: M('dos', 'biceps') },
   'rowing-porte-un-bras': { nom: 'Rowing à la porte, un bras', consigne: 'Comme le rowing à la porte, avec un seul bras. Le buste ne tourne pas.', muscles: M('dos', 'biceps'), cote: true },
   'ytw':               { nom: 'Y-T-W au sol', consigne: 'À plat ventre, front au sol. Lève les bras en Y, puis en T, puis en W. Serre les omoplates à chaque fois.', muscles: M('dos', 'epaules') },
-  'superman':          { nom: 'Superman', consigne: 'À plat ventre, lève bras et jambes ensemble, tiens 2 s, repose.', muscles: M('lombaires', 'dos') },
-  'superman-nage':     { nom: 'Superman nageur', consigne: 'À plat ventre, bras et jambes décollés. Bats des bras et des jambes en alternance.', muscles: M('lombaires', 'dos') },
+  'superman':          { nom: 'Superman', consigne: 'À plat ventre, lève bras et jambes ensemble, tiens 2 s, repose.', muscles: M('lombaires', 'fessiers') },
+  'superman-nage':     { nom: 'Superman nageur', consigne: 'À plat ventre, bras et jambes décollés. Bats des bras et des jambes en alternance.', muscles: M('lombaires', 'fessiers') },
   'curl-serviette':    { nom: 'Curl à la serviette', consigne: 'Debout, serviette sous un pied, une extrémité dans chaque main. Plie les bras, le pied résiste. 2 s pour descendre.', muscles: M('biceps'), cote: true },
-  'anges-inverses':    { nom: 'Anges inversés', consigne: 'À plat ventre, bras décollés du sol. Fais-les glisser des hanches jusqu\'au-dessus de la tête, sans toucher le sol.', muscles: M('dos', 'lombaires') },
+  'anges-inverses':    { nom: 'Anges inversés', consigne: 'À plat ventre, bras décollés du sol. Fais-les glisser des hanches jusqu\'au-dessus de la tête, sans toucher le sol.', muscles: M('dos', 'epaules') },
 
   // Jambes : quadriceps, fessiers, ischios, mollets
   'squat':             { nom: 'Squats', consigne: 'Pieds largeur d\'épaules, fesses en arrière, dos droit, genoux dans l\'axe des pieds. Descends en 2 s.', muscles: M('quadriceps', 'fessiers') },
@@ -108,68 +109,72 @@ export const CALME = [
 
 const D = (exo, duree) => ({ exo, duree });
 
-// Echauffement et retour au calme adaptes a chaque zone.
+// Echauffement et retour au calme adaptes au haut ou au bas du corps.
 const ECHAUFFEMENTS = {
-  pousser: [D('marche-genoux', 45), D('rotations-bras', 40), D('chat-vache', 30), D('pompes-murales', 30), D('jumping-doux', 45)],
-  jambes:  [D('marche-genoux', 45), D('rotations-hanches', 40), D('squat', 30), D('fentes-arriere', 30), D('mollets', 30)],
-  tirer:   [D('marche-genoux', 45), D('rotations-bras', 40), D('chat-vache', 40), D('superman', 30), D('jumping-doux', 45)],
-  abdos:   [D('marche-genoux', 45), D('rotations-hanches', 30), D('chat-vache', 30), D('jumping-doux', 45), D('squat', 30)],
+  haut: [D('marche-genoux', 45), D('rotations-bras', 40), D('chat-vache', 30), D('pompes-murales', 30), D('jumping-doux', 45)],
+  bas:  [D('marche-genoux', 45), D('rotations-hanches', 40), D('squat', 30), D('fentes-arriere', 30), D('mollets', 30)],
 };
 const CALMES = {
-  pousser: [D('etirement-pecs', 40), D('etirement-epaules', 40), D('chat-vache', 30), D('posture-enfant', 40), D('respiration', 40)],
-  jambes:  [D('etirement-quadri', 40), D('etirement-ischio', 40), D('fente-basse', 40), D('papillon', 40), D('respiration', 40)],
-  tirer:   [D('etirement-epaules', 40), D('posture-enfant', 40), D('chat-vache', 30), D('rotation-buste', 40), D('respiration', 40)],
-  abdos:   [D('posture-enfant', 40), D('rotation-buste', 40), D('etirement-ischio', 40), D('chat-vache', 30), D('respiration', 40)],
+  haut: [D('etirement-pecs', 40), D('etirement-epaules', 40), D('chat-vache', 30), D('posture-enfant', 40), D('respiration', 40)],
+  bas:  [D('etirement-quadri', 40), D('etirement-ischio', 40), D('fente-basse', 40), D('papillon', 40), D('respiration', 40)],
 };
 
 // Reglages par niveau (index 0 = niveau 1).
-// Repos assez longs pour que les muscles du jour recuperent entre deux exercices.
 const NOMS_NIVEAU = ['Débutant', 'Débutant +', 'Intermédiaire', 'Intermédiaire +', 'Confirmé', 'Expert'];
 const TOURS       = [2, 3, 3, 3, 4, 4];
 const TRAVAIL     = [20, 25, 30, 35, 40, 45]; // secondes pour les exos a temps
-const REPOS_EXO   = [40, 40, 45, 45, 45, 45];
-const REPOS_TOUR  = [75, 75, 90, 90, 90, 90];
+const REPOS_EXO   = [60, 60, 60, 60, 60, 60];
+const REPOS_TOUR  = [90, 90, 90, 90, 90, 90];
 
-// Chaque emplacement : variante d'exo par niveau (le dernier element vaut pour
-// les niveaux suivants), reps par niveau, ou temps: true (ou un tableau par niveau).
+// Emplacements reutilises (variante par niveau ; le dernier element vaut pour la suite).
+const POMPES = { v: ['pompes-inclinees', 'pompes-genoux', 'pompes-genoux', 'pompes', 'pompes', 'pompes-declinees'], reps: [8, 10, 12, 10, 14, 12] };
+const ROWING = { v: ['rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte-un-bras'], reps: [8, 10, 12, 15, 8, 10] };
+const SQUAT = { v: ['squat', 'squat', 'squat', 'squat-pause', 'squat-pause', 'squat-pause'], reps: [10, 12, 15, 12, 15, 18] };
+
 const SEANCES = [
   {
-    nom: 'Pousser', zone: 'pousser', muscles: ['pectoraux', 'epaules', 'triceps'],
+    nom: 'Haut du corps : pousser', zone: 'haut-pousser', groupe: 'haut',
+    muscles: ['pectoraux', 'epaules', 'triceps', 'dos', 'biceps'],
     exos: [
-      { v: ['pompes-inclinees', 'pompes-genoux', 'pompes-genoux', 'pompes', 'pompes', 'pompes-declinees'], reps: [8, 10, 12, 10, 14, 12] },
+      POMPES,
+      ROWING,
       { v: ['touches-epaules', 'touches-epaules', 'pompes-pike'], temps: [true, true, false], reps: [0, 0, 6, 8, 10, 12] },
       { v: ['dips-chaise'], reps: [6, 8, 10, 12, 14, 16] },
-      { v: ['pompes-murales', 'pompes-murales', 'pompes-inclinees', 'pompes-diamant'], reps: [10, 12, 12, 8, 10, 12] },
-      { v: ['planche-haute'], temps: true },
+      { v: ['ytw'], reps: [5, 6, 8, 8, 10, 12] },
     ],
   },
   {
-    nom: 'Jambes', zone: 'jambes', muscles: ['quadriceps', 'fessiers', 'ischios', 'mollets'],
+    nom: 'Bas du corps : force', zone: 'bas-force', groupe: 'bas',
+    muscles: ['quadriceps', 'fessiers', 'ischios', 'mollets', 'lombaires', 'abdos', 'obliques'],
     exos: [
-      { v: ['squat', 'squat', 'squat', 'squat-pause', 'squat-saute', 'squat-saute'], reps: [10, 12, 15, 12, 12, 15] },
+      SQUAT,
       { v: ['fentes-arriere', 'fentes-arriere', 'fentes', 'fentes', 'squat-bulgare'], reps: [6, 8, 10, 12, 8, 10] },
       { v: ['pont-fessier', 'pont-fessier', 'pont-fessier', 'pont-une-jambe'], reps: [12, 15, 20, 10, 12, 15] },
-      { v: ['chaise'], temps: true },
       { v: ['mollets'], reps: [15, 20, 20, 25, 25, 30] },
+      { v: ['bicyclette'], reps: [10, 12, 16, 16, 20, 24] },
+      { v: ['superman'], reps: [8, 10, 12, 12, 15, 15] },
     ],
   },
   {
-    nom: 'Tirer', zone: 'tirer', muscles: ['dos', 'biceps', 'lombaires'],
+    nom: 'Haut du corps : tirer', zone: 'haut-tirer', groupe: 'haut',
+    muscles: ['dos', 'biceps', 'epaules', 'pectoraux', 'triceps'],
     exos: [
-      { v: ['rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte', 'rowing-porte-un-bras'], reps: [8, 10, 12, 15, 8, 10] },
-      { v: ['ytw'], reps: [5, 6, 8, 8, 10, 12] },
-      { v: ['superman', 'superman', 'superman', 'superman-nage'], temps: [false, false, false, true], reps: [8, 10, 12] },
+      ROWING,
+      { v: ['pompes-murales', 'pompes-inclinees', 'pompes-inclinees', 'pompes-genoux', 'pompes', 'pompes'], reps: [10, 10, 12, 15, 12, 15] },
       { v: ['curl-serviette'], reps: [8, 10, 10, 12, 12, 15] },
       { v: ['anges-inverses'], reps: [6, 8, 8, 10, 12, 12] },
+      { v: ['pompes-murales', 'pompes-murales', 'pompes-inclinees', 'pompes-diamant'], reps: [10, 12, 12, 8, 10, 12] },
     ],
   },
   {
-    nom: 'Abdos et cardio', zone: 'abdos', muscles: ['abdos', 'obliques', 'cardio'],
+    nom: 'Bas du corps : fessiers et cardio', zone: 'bas-cardio', groupe: 'bas',
+    muscles: ['quadriceps', 'fessiers', 'ischios', 'mollets', 'lombaires', 'abdos', 'obliques', 'cardio'],
     exos: [
-      { v: ['gainage'], temps: true },
-      { v: ['crunch', 'crunch', 'crunch', 'releve-jambes'], reps: [10, 12, 15, 10, 12, 15] },
+      { v: ['mollets', 'mollets', 'squat-saute'], reps: [15, 20, 10, 12, 15, 15] },
+      { v: ['pont-fessier', 'pont-fessier', 'pont-une-jambe'], reps: [12, 15, 8, 10, 12, 15] },
+      { v: ['fentes-arriere', 'fentes-arriere', 'fentes-arriere', 'squat-bulgare', 'squat-bulgare', 'fentes-sautees'], reps: [6, 8, 10, 8, 10, 10] },
       { v: ['gainage-lateral'], temps: true },
-      { v: ['bicyclette'], reps: [10, 12, 16, 16, 20, 24] },
+      { v: ['superman', 'superman', 'superman-nage'], temps: [false, false, true], reps: [8, 10] },
       { v: ['mountain-climbers', 'mountain-climbers', 'burpees-sans-saut', 'burpees-sans-saut', 'burpees'], temps: true },
     ],
   },
@@ -187,6 +192,18 @@ function exosNiveau(liste, i) {
   });
 }
 
+export const REPOS_COURT = 30;
+
+// Repos apres chaque exo : court si l'exo suivant ne travaille aucun des memes muscles.
+function avecRepos(exos, reposExo) {
+  return exos.map((e, k) => {
+    if (k === exos.length - 1) return e;
+    const a = EXOS[e.exo].muscles || [];
+    const b = EXOS[exos[k + 1].exo].muscles || [];
+    return { ...e, repos: a.some(m => b.includes(m)) ? reposExo : REPOS_COURT };
+  });
+}
+
 function construireNiveau(i) {
   return {
     numero: i + 1,
@@ -196,12 +213,14 @@ function construireNiveau(i) {
       nom: s.nom,
       zone: s.zone,
       muscles: s.muscles,
-      tours: TOURS[i],
+      // Bas du corps : 6 exercices, donc 3 tours maximum pour garder une duree raisonnable.
+      tours: s.groupe === 'bas' ? Math.min(TOURS[i], 3) : TOURS[i],
       reposExo: REPOS_EXO[i],
       reposTour: REPOS_TOUR[i],
-      exos: exosNiveau(s.exos, i),
-      echauffement: ECHAUFFEMENTS[s.zone],
-      calme: CALMES[s.zone],
+      exos: avecRepos(exosNiveau(s.exos, i), REPOS_EXO[i]),
+      groupe: s.groupe,
+      echauffement: ECHAUFFEMENTS[s.groupe],
+      calme: CALMES[s.groupe],
     })),
   };
 }
@@ -211,10 +230,10 @@ export const NIVEAUX = NOMS_NIVEAU.map((_, i) => construireNiveau(i));
 // ---------- Finishers ----------
 // Defi optionnel d'une minute en fin de seance : un maximum de repetitions.
 export const FINISHERS = {
-  pousser: { v: ['pompes-inclinees', 'pompes-genoux', 'pompes-genoux', 'pompes'], consigne: 'Un maximum de pompes en 1 minute. Tu peux faire des pauses.' },
-  jambes:  { v: ['squat', 'squat', 'squat-saute'], consigne: 'Un maximum de squats en 1 minute.' },
-  tirer:   { v: ['rowing-porte'], consigne: 'Un maximum de rowings en 1 minute, sans tricher sur l\'amplitude.' },
-  abdos:   { v: ['burpees-sans-saut', 'burpees-sans-saut', 'burpees'], consigne: 'Un maximum de burpees en 1 minute.' },
+  'haut-pousser': { v: ['pompes-inclinees', 'pompes-genoux', 'pompes-genoux', 'pompes'], consigne: 'Un maximum de pompes en 1 minute. Tu peux faire des pauses.' },
+  'bas-force':    { v: ['squat'], consigne: 'Un maximum de squats en 1 minute, amplitude complète.' },
+  'haut-tirer':   { v: ['rowing-porte'], consigne: 'Un maximum de rowings en 1 minute, sans tricher sur l\'amplitude.' },
+  'bas-cardio':   { v: ['burpees-sans-saut', 'burpees-sans-saut', 'burpees'], consigne: 'Un maximum de burpees en 1 minute.' },
 };
 
 export function finisherDe(zone, niveau) {
@@ -237,7 +256,7 @@ const CIBLEES = {
   },
   haut: {
     nom: 'Haut du corps',
-    exos: [SEANCES[0].exos[0], SEANCES[2].exos[0], SEANCES[0].exos[1], SEANCES[2].exos[3], SEANCES[0].exos[2]],
+    exos: [POMPES, ROWING, SEANCES[0].exos[2], SEANCES[2].exos[2], SEANCES[0].exos[3]],
   },
   jambes: { nom: 'Jambes', exos: SEANCES[1].exos },
 };
@@ -255,7 +274,7 @@ export function seancesBonus(niveau) {
       type: 'express', nom: 'Express', description: 'Tout le corps, version courte.',
       seance: {
         id: 'X', nom: 'Express', tours: 2, reposExo: 20, reposTour: 45,
-        exos: exosNiveau([SEANCES[0].exos[0], SEANCES[1].exos[0], SEANCES[2].exos[0], SEANCES[3].exos[0], SEANCES[3].exos[4]], i),
+        exos: exosNiveau([POMPES, SQUAT, ROWING, SEANCES[1].exos[4], SEANCES[3].exos[5]], i),
       },
       echauffement: ECHAUFFEMENT.slice(2, 4), calme: CALME.slice(3, 5),
     },

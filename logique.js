@@ -98,7 +98,8 @@ export function etapesSeance(seance, echauffement, calme) {
       const dernierTour = t === seance.tours;
       const dernierExo = i === n - 1;
       if (dernierTour && dernierExo) return;
-      const duree = dernierExo ? seance.reposTour : seance.reposExo;
+      // e.repos : repos propre a l'exo (plus court si l'exo suivant travaille d'autres muscles).
+      const duree = dernierExo ? seance.reposTour : (e.repos ?? seance.reposExo);
       if (duree > 0) {
         const suivant = seance.exos[dernierExo ? 0 : i + 1].exo;
         etapes.push({ type: 'repos', duree, suivant, ...(dernierExo ? { entreTours: true } : {}) });

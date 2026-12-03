@@ -332,3 +332,6 @@ input[type=time] {
 .avertissement { border-color: var(--danger); }
 .finisher { width: 100%; max-width: 360px; text-align: left; border-color: var(--accent); }
 h2 .tag { vertical-align: middle; }
+
+.sources { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; color: var(--doux); }
+.sources a { color: var(--accent); font-weight: 700; }

@@ -439,10 +439,40 @@ test('etapesSeance : marque le repos entre tours', () => {
 });
 
 // ---- Programme fiable : 4 zones, tout le corps ----
-test('programme : 4 seances, 4 zones differentes', () => {
+test('programme : 4 seances differentes, haut / bas en alternance', () => {
   NIVEAUX.forEach(n => {
-    const zones = n.seances.map(s => s.zone);
-    egal(new Set(zones).size, 4);
+    egal(new Set(n.seances.map(s => s.zone)).size, 4);
+    egal(n.seances.map(s => s.groupe), ['haut', 'bas', 'haut', 'bas']);
+  });
+});
+
+// Series par muscle et par semaine (un exo compte pour chaque muscle qu'il travaille).
+function seriesParMuscle(n) {
+  const series = Object.fromEntries(MUSCLES.map(m => [m, 0]));
+  const seances = Object.fromEntries(MUSCLES.map(m => [m, 0]));
+  n.seances.forEach(s => {
+    const vus = new Set();
+    s.exos.forEach(e => EXOS[e.exo].muscles.forEach(m => { series[m] += s.tours; vus.add(m); }));
+    vus.forEach(m => seances[m]++);
+  });
+  return { series, seances };
+}
+
+test('programme : chaque muscle travaille 2 fois par semaine (OMS, ACSM)', () => {
+  NIVEAUX.forEach(n => {
+    const { seances } = seriesParMuscle(n);
+    const manque = MUSCLES.filter(m => m !== 'cardio' && seances[m] < 2);
+    if (manque.length) throw new Error(`niveau ${n.numero} : ${manque.join(', ')}`);
+  });
+});
+
+test('programme : volume par semaine pour les grands muscles (ACSM : 10 series environ)', () => {
+  const grands = ['pectoraux', 'dos', 'quadriceps', 'fessiers', 'epaules'];
+  NIVEAUX.forEach(n => {
+    const { series } = seriesParMuscle(n);
+    const mini = n.numero >= 5 ? 12 : n.numero >= 2 ? 9 : 6;
+    const faibles = grands.filter(m => series[m] < mini);
+    if (faibles.length) throw new Error(`niveau ${n.numero} : ${faibles.map(m => m + '=' + series[m]).join(', ')}`);
   });
 });
 
@@ -471,17 +501,30 @@ test('programme : chaque exercice cible un muscle de sa seance', () => {
   })));
 });
 
-test('programme : chaque seance a 5 exercices et le volume monte avec le niveau', () => {
+test('programme : 5 ou 6 exercices par seance et le volume monte avec le niveau', () => {
   for (let k = 0; k < 4; k++) {
     let avant = 0;
     NIVEAUX.forEach(n => {
       const s = n.seances[k];
-      egal(s.exos.length, 5);
-      const volume = s.tours * s.exos.reduce((t, e) => t + (e.reps ? e.reps * 3 : e.duree), 0);
+      if (s.exos.length < 5 || s.exos.length > 6) throw new Error(s.nom);
+      const volume = s.tours * s.exos.reduce((t, e) => t + (e.reps ? e.reps * 3 * (EXOS[e.exo].cote ? 2 : 1) : e.duree), 0);
       if (volume < avant * 0.9) throw new Error(`${s.nom} niveau ${n.numero}`);
       avant = volume;
     });
   }
+});
+
+test('repos : 60 s si deux exos qui se suivent partagent un muscle, 30 s sinon', () => {
+  NIVEAUX.forEach(n => n.seances.forEach(s => s.exos.forEach((e, k) => {
+    if (k === s.exos.length - 1) return;
+    const communs = EXOS[e.exo].muscles.some(m => EXOS[s.exos[k + 1].exo].muscles.includes(m));
+    egal(e.repos, communs ? s.reposExo : 30, `${s.nom} ${e.exo}`);
+  })));
+});
+
+test('etapesSeance : utilise le repos propre a l exo', () => {
+  const s2 = { ...seance, exos: [{ exo: 'squat', reps: 10, repos: 30 }, { exo: 'gainage', duree: 30 }] };
+  egal(etapesSeance(s2, [], [])[1].duree, 30);
 });
 
 // ---- Semaine de recup ----
@@ -503,8 +546,8 @@ test('alleger : un tour de moins, 20 % de volume en moins', () => {
 });
 
 // ---- Finishers ----
-test('finishers : un par zone, exos connus', () => {
-  egal(Object.keys(FINISHERS).sort(), ['abdos', 'jambes', 'pousser', 'tirer']);
+test('finishers : un par seance, exos connus', () => {
+  egal(Object.keys(FINISHERS).sort(), NIVEAUX[0].seances.map(s => s.zone).sort());
   Object.values(FINISHERS).forEach(f => f.v.forEach(x => { if (!EXOS[x]) throw new Error(x); }));
 });
 

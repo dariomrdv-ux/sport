@@ -839,15 +839,17 @@ function ecranProgramme() {
 
     <section class="carte">
       <h2>Le principe</h2>
-      <p>4 séances par semaine, une zone du corps par séance. Chaque muscle travaille à fond une fois par semaine, puis se repose au moins 3 jours.</p>
+      <p>4 séances par semaine, en alternant haut et bas du corps. Chaque séance est différente, et chaque muscle travaille 2 fois par semaine, comme le recommandent l'OMS et l'ACSM.</p>
       <ul class="principes">
+        <li><b>Chaque muscle 2 fois par semaine.</b> C'est le minimum conseillé par l'OMS et l'ACSM, et ça fait plus progresser qu'une seule fois.</li>
+        <li><b>Jamais deux fois de suite les mêmes muscles.</b> Haut, bas, haut, bas : chaque zone a au moins 48 h pour récupérer.</li>
         <li><b>Équilibre pousser / tirer.</b> Autant de travail pour le dos que pour les pectoraux, pour protéger les épaules et la posture.</li>
-        <li><b>Jamais deux fois de suite les mêmes muscles.</b> L'ordre Pousser, Jambes, Tirer, Abdos laisse chaque zone récupérer.</li>
-        <li><b>Surcharge progressive.</b> 6 niveaux : plus de tours, plus de répétitions, des variantes plus dures. Ton ressenti ajuste aussi le volume.</li>
-        <li><b>Repos suffisants.</b> ${niveau.seances[0].reposExo} s entre les exercices, ${niveau.seances[0].reposTour} s entre les tours, pour garder une bonne qualité de mouvement.</li>
-        <li><b>Semaine de récup.</b> Toutes les ${CYCLE_RECUP} semaines d'entraînement, une semaine plus légère. C'est là que le corps se renforce.</li>
-        <li><b>Échauffement ciblé.</b> Il prépare les articulations de la zone du jour.</li>
-        <li><b>Tempo contrôlé.</b> Descente en 2 s : plus efficace et plus sûr que d'aller vite.</li>
+        <li><b>Volume suffisant.</b> Environ 10 séries par semaine pour les grands muscles, plus aux niveaux avancés.</li>
+        <li><b>Effort juste.</b> Pas besoin d'aller jusqu'à l'échec : arrête-toi 2 à 3 répétitions avant. Si c'est trop facile ou trop dur, dis-le en fin de séance, le volume s'ajuste.</li>
+        <li><b>Repos.</b> ${niveau.seances[0].reposExo} s entre les exercices, ${niveau.seances[0].reposTour} s entre les tours.</li>
+        <li><b>Surcharge progressive.</b> 6 niveaux : plus de tours, de répétitions, des variantes plus dures.</li>
+        <li><b>Semaine de récup.</b> Toutes les ${CYCLE_RECUP} semaines d'entraînement, une semaine plus légère.</li>
+        <li><b>Échauffement ciblé et tempo contrôlé</b> (descente en 2 s).</li>
       </ul>
     </section>
 
@@ -864,6 +866,19 @@ function ecranProgramme() {
       <h2>Tous les muscles, chaque semaine</h2>
       <ul class="couverture">
         ${parMuscle.map(([m, l]) => `<li><span>${NOMS_MUSCLES[m]}</span><span class="tag fait">${l.join(' ')}</span></li>`).join('')}
+      </ul>
+    </section>
+
+    <section class="carte">
+      <h2>Sources</h2>
+      <ul class="sources">
+        <li><a href="https://www.ncbi.nlm.nih.gov/books/NBK566048/" target="_blank" rel="noopener">OMS (2020). Lignes directrices sur l'activité physique</a> : renforcement de tous les grands muscles au moins 2 jours par semaine.</li>
+        <li><a href="https://acsm.org/resistance-training-guidelines-update-2026/" target="_blank" rel="noopener">ACSM (2026). Recommandations sur l'entraînement en résistance</a> : chaque muscle au moins 2 fois par semaine, effort proche de l'échec sans y aller.</li>
+        <li><a href="https://pubmed.ncbi.nlm.nih.gov/27102172/" target="_blank" rel="noopener">Schoenfeld et al. (2016), Sports Medicine</a> : 2 fois par semaine fait plus progresser qu'une.</li>
+        <li><a href="https://pubmed.ncbi.nlm.nih.gov/39205815/" target="_blank" rel="noopener">Singer et al. (2024), Frontiers</a> : un repos de plus de 60 s entre les séries aide un peu la prise de muscle.</li>
+        <li><a href="https://pubmed.ncbi.nlm.nih.gov/36334240/" target="_blank" rel="noopener">Refalo et al. (2023), Sports Medicine</a> : aller jusqu'à l'échec n'est pas nécessaire.</li>
+        <li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10511399/" target="_blank" rel="noopener">Bell et al. (2023), Sports Medicine Open</a> : consensus de coachs sur la semaine allégée.</li>
+        <li><a href="https://pubmed.ncbi.nlm.nih.gov/24983847/" target="_blank" rel="noopener">Calatayud et al. (2015)</a> et <a href="https://pubmed.ncbi.nlm.nih.gov/29541130/" target="_blank" rel="noopener">Kikuchi et al. (2017)</a> : à effort égal, les pompes font progresser la force comme le développé couché.</li>
       </ul>
     </section>
 
@@ -932,7 +947,7 @@ function arreterSeance() {
 
 function annonce(e) {
   const nom = e.exo ? EXOS[e.exo].nom : '';
-  if (e.type === 'pret') return `Prêt ? Premier exercice : ${nom}.`;
+  if (e.type === 'pret') return `Prêt ? Premier exercice : ${nom}. Garde deux ou trois répétitions en réserve.`;
   if (e.type === 'repos') return `Repos. ${e.entreTours && reglages().hydratation ? 'Bois un peu d\'eau. ' : ''}Ensuite, ${EXOS[e.suivant].nom}.`;
   if (e.duree) return `${nom}. ${e.duree} secondes.`;
   return `${nom}. ${e.reps} répétitions${EXOS[e.exo].cote ? ' par côté' : ''}.`;
@@ -997,7 +1012,7 @@ function afficherEtape() {
     dessin = `<div class="dessin petit-dessin">${figure(e.suivant)}</div>`;
   } else if (e.type === 'pret') {
     titre = 'On commence';
-    consigne = `Premier exercice : ${infoExo.nom}`;
+    consigne = `Premier exercice : ${infoExo.nom}. À chaque série, arrête-toi 2 à 3 répétitions avant de ne plus pouvoir.`;
     centre = `<div id="chrono" class="minuteur">${e.duree}</div>`;
     dessin = `<div class="dessin petit-dessin">${figure(e.exo)}</div>`;
   } else {
