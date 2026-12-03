@@ -47,6 +47,11 @@ export const EXOS = {
   'etirement-pecs':    { nom: 'Étirement des pectoraux', consigne: 'Main contre un mur, bras tendu, tourne le buste. Change à mi-temps.' },
   'posture-enfant':    { nom: 'Posture de l\'enfant', consigne: 'À genoux, fesses sur les talons, bras devant au sol. Relâche.' },
   'respiration':       { nom: 'Respiration', consigne: 'Inspire 4 s par le nez, expire 6 s par la bouche.' },
+  'chat-vache':        { nom: 'Chat et vache', consigne: 'À quatre pattes, arrondis le dos puis creuse-le, doucement.' },
+  'fente-basse':       { nom: 'Fente basse', consigne: 'Genou arrière au sol, pousse le bassin vers l\'avant. Change à mi-temps.' },
+  'etirement-epaules': { nom: 'Étirement des épaules', consigne: 'Ramène un bras tendu contre la poitrine. Change à mi-temps.' },
+  'rotation-buste':    { nom: 'Rotation du buste', consigne: 'Assis, tourne le buste d\'un côté, main derrière toi. Change à mi-temps.' },
+  'papillon':          { nom: 'Papillon', consigne: 'Assis, plantes de pieds collées, genoux vers le sol. Dos droit.' },
 };
 
 export const ECHAUFFEMENT = [
@@ -140,3 +145,60 @@ function construireNiveau(i) {
 }
 
 export const NIVEAUX = NOMS_NIVEAU.map((_, i) => construireNiveau(i));
+
+// ---------- Seances bonus ----------
+
+function exosNiveau(liste, i) {
+  return liste.map(e => e.temps
+    ? { exo: pour(e.v, i), duree: TRAVAIL[i] }
+    : { exo: pour(e.v, i), reps: pour(e.reps, i) });
+}
+
+const CIBLEES = {
+  abdos: {
+    nom: 'Abdos et gainage',
+    exos: [
+      { v: ['gainage'], temps: true },
+      { v: ['crunch', 'crunch', 'crunch', 'releve-jambes'], reps: [10, 12, 15, 10, 12, 15] },
+      { v: ['gainage-lateral'], temps: true },
+      { v: ['mountain-climbers'], temps: true },
+      { v: ['superman'], reps: [8, 10, 12, 12, 15, 15] },
+    ],
+  },
+  haut: SEANCES[0],
+  jambes: SEANCES[1],
+};
+
+const ETIREMENTS = ['chat-vache', 'etirement-quadri', 'etirement-ischio', 'fente-basse', 'papillon',
+  'rotation-buste', 'etirement-pecs', 'etirement-epaules', 'posture-enfant', 'respiration'];
+
+// Liste des seances bonus pour un niveau (1..6).
+// Chaque entree : { type, nom, description, seance, echauffement, calme }.
+export function seancesBonus(niveau) {
+  const i = niveau - 1;
+  const base = { tours: TOURS[i], reposExo: REPOS_EXO[i], reposTour: REPOS_TOUR[i] };
+  return [
+    {
+      type: 'express', nom: 'Express', description: 'Tout le corps, version courte.',
+      seance: { id: 'X', nom: 'Express', tours: 2, reposExo: Math.max(10, REPOS_EXO[i] - 5), reposTour: 30, exos: exosNiveau(SEANCES[3].exos, i) },
+      echauffement: ECHAUFFEMENT.slice(2, 4), calme: CALME.slice(3, 5),
+    },
+    ...['abdos', 'haut', 'jambes'].map(type => ({
+      type, nom: CIBLEES[type].nom, description: 'Séance ciblée en bonus.',
+      seance: { id: type, nom: CIBLEES[type].nom, ...base, exos: exosNiveau(CIBLEES[type].exos, i) },
+      echauffement: ECHAUFFEMENT, calme: CALME,
+    })),
+    {
+      type: 'etirements', nom: 'Étirements', description: 'Pour les jours de repos. Ne compte pas dans la semaine.',
+      seance: { id: 'E', nom: 'Étirements', tours: 1, reposExo: 0, reposTour: 0, exos: ETIREMENTS.map(exo => ({ exo, duree: 45 })) },
+      echauffement: [], calme: [],
+    },
+  ];
+}
+
+// Exercices du test de records.
+export const TEST_RECORDS = [
+  { cle: 'pompes', exo: 'pompes', mode: 'reps', consigne: 'Un maximum de pompes d\'affilée, sans pause. Sur les genoux si besoin, mais toujours pareil d\'un test à l\'autre.' },
+  { cle: 'gainage', exo: 'gainage', mode: 'chrono', consigne: 'Tiens le plus longtemps possible. Appuie sur Stop quand tu lâches.' },
+  { cle: 'squats', exo: 'squat', mode: 'minute', consigne: 'Un maximum de squats en 1 minute. Compte-les.' },
+];

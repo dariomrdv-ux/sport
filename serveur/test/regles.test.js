@@ -36,3 +36,37 @@ test('doitEnvoyer : pas plus d une heure apres', () => {
 test('doitEnvoyer : jour de repos', () => {
   assert.equal(doitEnvoyer({ ...abo, jours: [0, 1, 4] }, T), false);
 });
+
+// ---- Relance ----
+import { doitRelancer, DELAI_RELANCE_MIN } from '../src/regles.js';
+
+const tPlus = min => new Date(T.getTime() + (min - 5) * 60000); // T = 18:05 Paris
+const aboR = { ...abo, relance: true, dernierRappel: '2026-12-03' };
+
+test('doitRelancer : 3 h apres, seance pas faite', () => {
+  assert.equal(DELAI_RELANCE_MIN, 180);
+  assert.equal(doitRelancer(aboR, tPlus(180)), true);
+  assert.equal(doitRelancer(aboR, tPlus(170)), false);
+  assert.equal(doitRelancer(aboR, tPlus(250)), false, 'trop tard');
+});
+
+test('doitRelancer : pas si faite, deja relance, desactivee ou jour de repos', () => {
+  assert.equal(doitRelancer({ ...aboR, dernierFait: '2026-12-03' }, tPlus(180)), false);
+  assert.equal(doitRelancer({ ...aboR, dernierRelance: '2026-12-03' }, tPlus(180)), false);
+  assert.equal(doitRelancer({ ...aboR, relance: false }, tPlus(180)), false);
+  assert.equal(doitRelancer({ ...aboR, jours: [0] }, tPlus(180)), false);
+});
+
+test('doitRelancer : jamais apres 23 h', () => {
+  const tard = { ...aboR, heure: '21:00' };
+  const t = new Date(Date.UTC(2026, 11, 3, 23, 5)); // 00:05 Paris le 4
+  assert.equal(doitRelancer(tard, t), false);
+});
+
+test('doitEnvoyer : pas de rappel si la seance est deja faite', () => {
+  assert.equal(doitEnvoyer({ ...abo, dernierFait: '2026-12-03' }, T), false);
+});
+
+test('doitEnvoyer : ancien champ dernier toujours compris', () => {
+  assert.equal(doitEnvoyer({ ...abo, dernier: '2026-12-03' }, T), false);
+});

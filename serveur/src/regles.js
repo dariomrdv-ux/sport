@@ -23,10 +23,27 @@ export function minutesDe(heure) {
   return h * 60 + m;
 }
 
+// Champs de l'abonnement :
+//   dernierRappel  date du dernier rappel envoye ('dernier' dans les anciennes versions)
+//   dernierFait    date de la derniere seance faite
+//   dernierRelance date de la derniere relance
 export function doitEnvoyer(abo, maintenant) {
   const l = heureLocale(maintenant, abo.fuseau);
   if (!abo.jours.includes(l.jour)) return false;
-  if (abo.dernier === l.date) return false;
+  if ((abo.dernierRappel ?? abo.dernier) === l.date || abo.dernierFait === l.date) return false;
   const ecart = l.minutes - minutesDe(abo.heure);
   return ecart >= 0 && ecart < FENETRE_MIN;
+}
+
+export const DELAI_RELANCE_MIN = 180;   // 3 h apres l'heure prevue
+const LIMITE_RELANCE = 23 * 60;         // pas de relance apres 23 h
+
+export function doitRelancer(abo, maintenant) {
+  if (!abo.relance) return false;
+  const l = heureLocale(maintenant, abo.fuseau);
+  if (!abo.jours.includes(l.jour)) return false;
+  if (abo.dernierFait === l.date || abo.dernierRelance === l.date) return false;
+  if (l.minutes >= LIMITE_RELANCE) return false;
+  const ecart = l.minutes - minutesDe(abo.heure);
+  return ecart >= DELAI_RELANCE_MIN && ecart < DELAI_RELANCE_MIN + FENETRE_MIN;
 }

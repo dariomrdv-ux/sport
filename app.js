@@ -1,28 +1,47 @@
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS } from './programme.js';
 import {
   etapesSeance, statsSemaine, prochaineSeance, peutMonter, finirSeance,
   changerNiveau, planningSemaine, changerJour, statsHistorique,
+  ajusterSeance, donnerRessenti, enregistrerBonus, compte,
+  listeBadges, nouveauxBadges, meilleursRecords, testDu, ajouterRecord,
+  semainesGraphique, exporter, importer,
   SEANCES_POUR_MONTER, SEANCES_PAR_SEMAINE, NIVEAU_MAX,
 } from './logique.js';
 import { charger, sauver } from './stockage.js';
 import * as notifs from './notifs.js';
+import { figure } from './figures.js';
+import * as voix from './voix.js';
 
 const app = document.getElementById('app');
 const nav = document.getElementById('nav');
 let etat = charger();
 let run = null;          // seance en cours
-let onglet = 'accueil';  // accueil | planning | historique
+let test = null;         // test de records en cours
+let onglet = 'accueil';  // accueil | planning | progres | historique
 
 const JOURS_COURTS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const JOURS_LONGS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 const LETTRES = 'ABCD';
 const SEC_PAR_REP = 3;
 const PRET_SEC = 5;
+const ONGLETS = [['accueil', 'Accueil'], ['planning', 'Planning'], ['progres', 'Progrès'], ['historique', 'Historique']];
 
 // ---------- Utilitaires ----------
 
+const reglages = () => ({ voix: true, bips: true, relance: true, ...(etat.reglages || {}) });
+
 function seanceDe(niveau, index) {
   return NIVEAUX[niveau - 1].seances[index];
+}
+
+function seanceProgramme(index) {
+  return ajusterSeance(seanceDe(etat.niveau, index), etat.ajust || 0);
+}
+
+function nomHisto(h) {
+  if (h.nom) return h.nom;
+  if (h.index !== undefined) return seanceDe(h.niveau, h.index).nom;
+  return 'Séance';
 }
 
 function texteQuantite(e) {
@@ -55,20 +74,23 @@ function formatDate(d, opts = { weekday: 'short', day: 'numeric', month: 'short'
 
 function sauverEtat() {
   sauver(etat);
-  memoriserProchaine();
+  memoriserInfosNotif();
 }
 
-function memoriserProchaine() {
+function memoriserInfosNotif() {
   const { index } = prochaineSeance(etat);
-  const s = seanceDe(etat.niveau, index);
+  const s = seanceProgramme(index);
   const min = dureeEstimee(etapesSeance(s, ECHAUFFEMENT, CALME));
-  notifs.memoriserProchaine(`Séance ${LETTRES[index]} : ${s.nom}. Environ ${min} min.`);
+  notifs.memoriserProchaine(`Séance ${LETTRES[index]} : ${s.nom}. Environ ${min} min.`, etat.planning.heure);
 }
 
 const ICONES = {
   accueil: '<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   planning: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  progres: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   historique: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  reglages: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  badge: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/></svg>',
 };
 
 // ---------- Son, vibration, ecran allume ----------
@@ -79,10 +101,11 @@ function initAudio() {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
   } catch { audio = null; }
+  voix.debloquer();
 }
 
 function bip(freq = 880, duree = 0.12) {
-  if (!audio) return;
+  if (!audio || !reglages().bips) return;
   const o = audio.createOscillator();
   const g = audio.createGain();
   o.frequency.value = freq;
@@ -93,6 +116,10 @@ function bip(freq = 880, duree = 0.12) {
   o.connect(g).connect(audio.destination);
   o.start();
   o.stop(audio.currentTime + duree + 0.02);
+}
+
+function dire(texte, opts) {
+  if (reglages().voix) voix.parler(texte, opts);
 }
 
 function vibrer(motif) {
@@ -108,7 +135,7 @@ function libererEcran() {
   verrou = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && run) garderEcran();
+  if (document.visibilityState === 'visible' && (run || test)) garderEcran();
 });
 
 // ---------- Navigation ----------
@@ -118,25 +145,26 @@ function allerVers(ecran) {
 }
 
 window.addEventListener('popstate', () => {
-  if (run) {
-    if (confirm('Quitter la séance ? Elle ne sera pas comptée.')) {
+  if (run || test?.enCours) {
+    const quoi = run ? 'la séance ? Elle ne sera pas comptée.' : 'le test ? Rien ne sera enregistré.';
+    if (confirm(`Quitter ${quoi}`)) {
       arreterSeance();
+      arreterTest();
       afficherOnglet();
     } else {
-      allerVers('seance');
+      allerVers(run ? 'seance' : 'test');
     }
     return;
   }
+  arreterTest();
   afficherOnglet();
 });
 
 function afficherNav(visible) {
   nav.hidden = !visible;
   if (!visible) return;
-  nav.innerHTML = ['accueil', 'planning', 'historique'].map(o => `
-    <button data-onglet="${o}" class="${o === onglet ? 'actif' : ''}" aria-label="${o}">
-      ${ICONES[o]}<span>${o === 'accueil' ? 'Accueil' : o === 'planning' ? 'Planning' : 'Historique'}</span>
-    </button>`).join('');
+  nav.innerHTML = ONGLETS.map(([o, nom]) => `
+    <button data-onglet="${o}" class="${o === onglet ? 'actif' : ''}">${ICONES[o]}<span>${nom}</span></button>`).join('');
   nav.querySelectorAll('[data-onglet]').forEach(b => {
     b.onclick = () => { onglet = b.dataset.onglet; afficherOnglet(); window.scrollTo(0, 0); };
   });
@@ -144,6 +172,7 @@ function afficherNav(visible) {
 
 function afficherOnglet() {
   if (onglet === 'planning') planning();
+  else if (onglet === 'progres') progres();
   else if (onglet === 'historique') historique();
   else accueil();
   afficherNav(true);
@@ -153,7 +182,7 @@ function puces(semaine) {
   return `<div class="semaine">
     ${semaine.map(j => `
       <div class="jour ${j.statut} ${j.aujourdhui ? 'auj' : ''}">
-        <div class="pastille">${j.seance !== null && j.statut !== 'repos' ? LETTRES[j.seance] : ''}</div>${JOURS_COURTS[j.jour]}
+        <div class="pastille">${j.seance !== null && j.statut !== 'repos' && j.statut !== 'manque' ? LETTRES[j.seance] : ''}</div>${JOURS_COURTS[j.jour]}
       </div>`).join('')}
   </div>`;
 }
@@ -167,22 +196,28 @@ function accueil() {
   const semaine = planningSemaine(etat, maintenant);
   const auj = semaine.find(j => j.aujourdhui);
   const { index } = prochaineSeance(etat);
-  const seance = seanceDe(etat.niveau, index);
+  const seance = seanceProgramme(index);
   const etapes = etapesSeance(seance, ECHAUFFEMENT, CALME);
+  const ajust = etat.ajust || 0;
 
   let message, repos = false;
   if (auj.statut === 'fait') { message = 'Séance faite aujourd\'hui. Repos.'; repos = true; }
   else if (auj.statut === 'prevu') message = `Séance prévue aujourd'hui à ${etat.planning.heure}.`;
-  else { message = 'Jour de repos.'; repos = true; }
+  else { message = 'Jour de repos. Les étirements sont parfaits aujourd\'hui.'; repos = true; }
 
   const montee = peutMonter(etat) && etat.monteeIgnoree !== etat.faitesNiveau;
   const pct = Math.min(100, (etat.faitesNiveau / SEANCES_POUR_MONTER) * 100);
+  const bonus = seancesBonus(etat.niveau);
+  const testAFaire = testDu(etat, maintenant) && etat.historique.filter(compte).length >= 3;
 
   app.className = 'avec-nav';
   app.innerHTML = `
-    <header>
-      <p class="petit">Niveau ${niveau.numero} / ${NIVEAU_MAX}</p>
-      <h1 class="titre-niveau">${niveau.nom}</h1>
+    <header class="ligne-stat centre-v">
+      <div>
+        <p class="petit">Niveau ${niveau.numero} / ${NIVEAU_MAX}</p>
+        <h1 class="titre-niveau">${niveau.nom}</h1>
+      </div>
+      <button id="reglages" class="icone-btn" aria-label="Réglages">${ICONES.reglages}</button>
     </header>
 
     <section class="carte">
@@ -204,9 +239,17 @@ function accueil() {
       </div>
     </section>` : ''}
 
+    ${testAFaire ? `
+    <section class="carte bandeau">
+      <p class="gros">Test de records</p>
+      <p class="petit">Pompes, gainage, squats : mesure tes progrès. Environ 5 min.</p>
+      <button id="test-go" class="principal moyen">Faire le test</button>
+    </section>` : ''}
+
     <section class="carte">
       <p class="petit">Prochaine séance ${LETTRES[index]} &middot; environ ${dureeEstimee(etapes)} min &middot; ${seance.tours} tours</p>
       <h2>${seance.nom}</h2>
+      ${ajust ? `<p class="petit accent">Ajustée selon ton ressenti : ${ajust > 0 ? '+' : ''}${ajust * 10} %</p>` : ''}
       <ul class="liste-exos">
         ${seance.exos.map(e => `<li><span>${EXOS[e.exo].nom}</span><span>${texteQuantite(e)}</span></li>`).join('')}
       </ul>
@@ -215,19 +258,39 @@ function accueil() {
     <button id="go" class="principal">${repos ? 'Commencer quand même' : 'Commencer'}</button>
 
     <section class="carte">
+      <h2>Autres séances</h2>
+      <div class="bonus">
+        ${bonus.map((b, i) => `
+          <button class="bonus-btn" data-bonus="${i}">
+            <b>${b.nom}</b>
+            <span class="petit">${dureeEstimee(etapesSeance(b.seance, b.echauffement, b.calme))} min</span>
+          </button>`).join('')}
+      </div>
+    </section>
+
+    <section class="carte">
       <div class="ligne-stat">
         <span class="petit">Progression du niveau</span>
         <span class="petit">${Math.min(etat.faitesNiveau, SEANCES_POUR_MONTER)} / ${SEANCES_POUR_MONTER} séances</span>
       </div>
       <div class="barre"><div style="width:${pct}%"></div></div>
-      <button id="niveaux" class="lien gauche">Changer de niveau</button>
     </section>
   `;
 
-  document.getElementById('go').onclick = () => lancerSeance(etat.niveau, index);
-  document.getElementById('niveaux').onclick = () => { allerVers('niveaux'); choixNiveau(); };
+  document.getElementById('go').onclick = () => lancerSeance({
+    type: 'programme', nom: seance.nom, index, seance, echauffement: ECHAUFFEMENT, calme: CALME,
+  });
+  app.querySelectorAll('[data-bonus]').forEach(b => {
+    b.onclick = () => {
+      const d = bonus[Number(b.dataset.bonus)];
+      const s = d.type === 'etirements' ? d.seance : ajusterSeance(d.seance, etat.ajust || 0);
+      lancerSeance({ ...d, seance: s });
+    };
+  });
+  document.getElementById('reglages').onclick = () => { allerVers('reglages'); ecranReglages(); };
+  if (testAFaire) document.getElementById('test-go').onclick = lancerTest;
   if (montee) {
-    document.getElementById('monter').onclick = () => { etat = changerNiveau(etat, 1); sauverEtat(); accueil(); };
+    document.getElementById('monter').onclick = () => { majEtat(changerNiveau(etat, 1)); accueil(); };
     document.getElementById('rester').onclick = () => { etat = { ...etat, monteeIgnoree: etat.faitesNiveau }; sauverEtat(); accueil(); };
   }
 }
@@ -247,9 +310,11 @@ function planning() {
     if (j.statut === 'manque') return `<span class="tag manque">Manqué</span>`;
     return `<span class="tag">Repos</span>`;
   };
-  const nomSeance = j => (j.seance === null || j.statut === 'repos' || j.statut === 'manque')
-    ? ''
-    : `<span class="petit">Séance ${LETTRES[j.seance]} &middot; ${seanceDe(etat.niveau, j.seance).nom}</span>`;
+  const nomSeance = j => {
+    if (j.statut === 'fait' && j.nom) return `<span class="petit">${j.nom}</span>`;
+    if (j.seance === null || j.statut === 'repos' || j.statut === 'manque') return '';
+    return `<span class="petit">Séance ${LETTRES[j.seance]} &middot; ${seanceDe(etat.niveau, j.seance).nom}</span>`;
+  };
 
   app.className = 'avec-nav';
   app.innerHTML = `
@@ -286,11 +351,11 @@ function planning() {
         <input id="heure" type="time" value="${etat.planning.heure}">
       </label>
       ${!possibles
-        ? '<p class="petit">Les rappels arrivent bientôt.</p>'
+        ? '<p class="petit">Les rappels ne marchent pas sur cet appareil.</p>'
         : refus
           ? '<p class="petit">Les notifications sont bloquées. Autorise-les dans les réglages de Chrome pour ce site.</p>'
           : actives
-            ? `<p class="repos-jour">Rappels activés. Notification les jours de séance à ${etat.planning.heure}.</p>
+            ? `<p class="repos-jour">Rappels activés. Notification les jours de séance à ${etat.planning.heure}${reglages().relance ? ', et une relance 3 h après si tu n\'as rien fait' : ''}.</p>
                <div class="rangee">
                  <button id="test-notif">Tester</button>
                  <button id="couper-notif">Désactiver</button>
@@ -322,7 +387,7 @@ function planning() {
     activerBtn.disabled = true;
     msg('Activation...');
     try {
-      await notifs.activer(etat.planning);
+      await notifs.activer(etat.planning, reglages().relance);
       etat = { ...etat, notifsActives: true };
       sauverEtat();
       planning();
@@ -347,13 +412,88 @@ function planning() {
 }
 
 function synchroniserNotifs() {
-  if (etat.notifsActives && notifs.notifsPossibles()) notifs.majPlanning(etat.planning).catch(() => {});
+  if (etat.notifsActives && notifs.notifsPossibles()) notifs.majPlanning(etat.planning, reglages().relance).catch(() => {});
+}
+
+// ---------- Progres ----------
+
+function graphique(semaines, cle, objectif, unite) {
+  const max = Math.max(objectif || 0, ...semaines.map(s => s[cle]), 1);
+  const L = 320, H = 120, bas = 100, larg = L / semaines.length;
+  const y = v => bas - (v / max) * 88;
+  const barres = semaines.map((s, i) => {
+    const h = bas - y(s[cle]);
+    const x = i * larg + larg * 0.18;
+    const der = i === semaines.length - 1;
+    return `<rect x="${x}" y="${y(s[cle])}" width="${larg * 0.64}" height="${Math.max(h, s[cle] ? 2 : 0)}" rx="3" class="${der ? 'b-auj' : objectif && s[cle] >= objectif ? 'b-ok' : 'b'}"/>
+      ${s[cle] ? `<text x="${x + larg * 0.32}" y="${y(s[cle]) - 4}" class="g-val">${s[cle]}</text>` : ''}`;
+  }).join('');
+  const ligne = objectif ? `<line x1="0" x2="${L}" y1="${y(objectif)}" y2="${y(objectif)}" class="g-obj"/>` : '';
+  const premier = formatDate(semaines[0].debut, { day: 'numeric', month: 'short' });
+  return `<svg class="graph" viewBox="0 0 ${L} ${H}" role="img" aria-label="${unite} par semaine">
+      ${ligne}${barres}
+      <text x="0" y="${H - 4}" class="g-axe">${premier}</text>
+      <text x="${L}" y="${H - 4}" class="g-axe" text-anchor="end">cette semaine</text>
+    </svg>`;
+}
+
+function progres() {
+  const semaines = semainesGraphique(etat.historique, new Date(), 12);
+  const records = etat.records || [];
+  const best = meilleursRecords(records);
+  const dernier = records[records.length - 1];
+  const badges = listeBadges(etat);
+  const obtenus = badges.filter(b => b.obtenu).length;
+  const testAFaire = testDu(etat, new Date());
+
+  app.className = 'avec-nav';
+  app.innerHTML = `
+    <header><h1 class="titre-niveau">Progrès</h1></header>
+
+    <section class="carte">
+      <div class="ligne-stat"><h2>Séances par semaine</h2><span class="petit">objectif ${SEANCES_PAR_SEMAINE}</span></div>
+      ${graphique(semaines, 'seances', SEANCES_PAR_SEMAINE, 'Séances')}
+    </section>
+
+    <section class="carte">
+      <h2>Minutes par semaine</h2>
+      ${graphique(semaines, 'minutes', 0, 'Minutes')}
+    </section>
+
+    <section class="carte">
+      <div class="ligne-stat"><h2>Records</h2>${dernier ? `<span class="petit">dernier test : ${formatDate(dernier.date, { day: 'numeric', month: 'short' })}</span>` : ''}</div>
+      ${records.length ? `
+      <div class="tuiles">
+        <div class="tuile"><span class="gros">${best.pompes}</span><span class="petit">pompes</span></div>
+        <div class="tuile"><span class="gros">${best.gainage} s</span><span class="petit">gainage</span></div>
+        <div class="tuile"><span class="gros">${best.squats}</span><span class="petit">squats en 1 min</span></div>
+      </div>
+      ${records.length > 1 ? `<ul class="liste-exos petit-liste">
+        ${[...records].reverse().slice(0, 6).map(r => `<li><span>${formatDate(r.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span><span>${r.pompes} pompes &middot; ${r.gainage} s &middot; ${r.squats} squats</span></li>`).join('')}
+      </ul>` : ''}` : '<p class="petit">Pas encore de test. Fais-le une fois par mois pour voir tes progrès.</p>'}
+      <button id="test-go" class="${testAFaire ? 'principal moyen' : ''}">${testAFaire ? 'Faire le test' : 'Refaire le test maintenant'}</button>
+    </section>
+
+    <section class="carte">
+      <div class="ligne-stat"><h2>Badges</h2><span class="petit">${obtenus} / ${badges.length}</span></div>
+      <div class="badges">
+        ${badges.map(b => `
+          <div class="badge ${b.obtenu ? 'obtenu' : ''}">
+            ${ICONES.badge}
+            <b>${b.nom}</b>
+            <span class="petit">${b.desc}</span>
+          </div>`).join('')}
+      </div>
+    </section>
+  `;
+  document.getElementById('test-go').onclick = lancerTest;
 }
 
 // ---------- Historique ----------
 
 function historique() {
   const s = statsHistorique(etat.historique, new Date());
+  const RESSENTI = { facile: 'Trop facile', bien: 'Bien', dur: 'Trop dur' };
   app.className = 'avec-nav';
   app.innerHTML = `
     <header><h1 class="titre-niveau">Historique</h1></header>
@@ -367,7 +507,7 @@ function historique() {
     ${s.semaines.length === 0
       ? '<section class="carte"><p class="vide">Pas encore de séance. La première t\'attend.</p></section>'
       : s.semaines.map(w => {
-          const n = w.seances.length;
+          const n = w.seances.filter(compte).length;
           const pct = Math.min(100, (n / SEANCES_PAR_SEMAINE) * 100);
           return `
           <section class="carte">
@@ -377,23 +517,124 @@ function historique() {
             </div>
             <div class="barre"><div style="width:${pct}%"></div></div>
             <ul class="histo">
-              ${w.seances.map(h => {
-                const nom = h.index !== undefined ? seanceDe(h.niveau, h.index).nom : 'Séance';
-                const lettre = h.index !== undefined ? LETTRES[h.index] : '';
-                return `
+              ${w.seances.map(h => `
                 <li>
-                  <span class="lettre">${lettre}</span>
+                  <span class="lettre ${h.type ? 'bonus-l' : ''}">${h.index !== undefined && !h.type ? LETTRES[h.index] : '+'}</span>
                   <span class="histo-info">
-                    <b>${nom}</b>
-                    <span class="petit">${formatDate(h.date, { weekday: 'long', day: 'numeric', month: 'short' })} &middot; niveau ${h.niveau}</span>
+                    <b>${nomHisto(h)}</b>
+                    <span class="petit">${formatDate(h.date, { weekday: 'long', day: 'numeric', month: 'short' })} &middot; niveau ${h.niveau}${h.ressenti ? ` &middot; ${RESSENTI[h.ressenti]}` : ''}</span>
                   </span>
                   <span class="petit">${formatMinutes(h.duree)}</span>
-                </li>`;
-              }).join('')}
+                </li>`).join('')}
             </ul>
           </section>`;
         }).join('')}
   `;
+}
+
+// ---------- Reglages ----------
+
+function majEtat(nouveau) {
+  etat = nouveau;
+  sauverEtat();
+}
+
+function ecranReglages() {
+  afficherNav(false);
+  const r = reglages();
+  const interrupteur = (cle, nom, desc) => `
+    <label class="reglage">
+      <span><b>${nom}</b><span class="petit">${desc}</span></span>
+      <input type="checkbox" data-reglage="${cle}" ${r[cle] ? 'checked' : ''}>
+    </label>`;
+
+  app.className = '';
+  app.innerHTML = `
+    <header class="ligne-stat">
+      <h1 class="titre-niveau">Réglages</h1>
+      <button id="retour" class="lien">Retour</button>
+    </header>
+
+    <section class="carte">
+      <h2>Pendant la séance</h2>
+      ${interrupteur('voix', 'Voix', voix.voixPossible() ? 'Annonce les exercices et compte 3, 2, 1.' : 'Pas disponible sur cet appareil.')}
+      ${interrupteur('bips', 'Bips', 'Petits sons aux changements.')}
+      <button id="essai-voix">Essayer la voix</button>
+    </section>
+
+    <section class="carte">
+      <h2>Rappels</h2>
+      ${interrupteur('relance', 'Relance', 'Deuxième notif 3 h après si tu n\'as rien fait.')}
+    </section>
+
+    <section class="carte">
+      <h2>Niveau</h2>
+      <p class="petit">Niveau ${etat.niveau} &middot; ${NIVEAUX[etat.niveau - 1].nom}${etat.ajust ? ` &middot; ajusté ${etat.ajust > 0 ? '+' : ''}${etat.ajust * 10} %` : ''}</p>
+      <div class="rangee">
+        <button id="niveaux">Changer de niveau</button>
+        ${etat.ajust ? '<button id="raz-ajust">Annuler l\'ajustement</button>' : ''}
+      </div>
+    </section>
+
+    <section class="carte">
+      <h2>Sauvegarde</h2>
+      <p class="petit">Garde une copie de ton historique, de tes records et de tes réglages. Utile si tu changes de téléphone.</p>
+      <div class="rangee">
+        <button id="exporter">Sauvegarder</button>
+        <button id="importer">Restaurer</button>
+      </div>
+      <input id="fichier" type="file" accept="application/json,.json" hidden>
+      <p id="sauv-msg" class="petit"></p>
+    </section>
+  `;
+
+  document.getElementById('retour').onclick = () => history.back();
+  app.querySelectorAll('[data-reglage]').forEach(c => {
+    c.onchange = () => {
+      majEtat({ ...etat, reglages: { ...reglages(), [c.dataset.reglage]: c.checked } });
+      if (c.dataset.reglage === 'relance') synchroniserNotifs();
+    };
+  });
+  document.getElementById('essai-voix').onclick = () => voix.parler('Pompes. 12 répétitions. Allez !');
+  document.getElementById('niveaux').onclick = () => { allerVers('niveaux'); choixNiveau(); };
+  const raz = document.getElementById('raz-ajust');
+  if (raz) raz.onclick = () => { majEtat({ ...etat, ajust: 0 }); ecranReglages(); };
+
+  const msg = t => { document.getElementById('sauv-msg').textContent = t; };
+  document.getElementById('exporter').onclick = async () => {
+    const nom = `sport-maison-${new Date().toISOString().slice(0, 10)}.json`;
+    const fichier = new File([exporter(etat)], nom, { type: 'application/json' });
+    try {
+      if (navigator.canShare?.({ files: [fichier] })) {
+        await navigator.share({ files: [fichier], title: 'Sauvegarde Sport maison' });
+        msg('Sauvegarde partagée.');
+        return;
+      }
+    } catch (e) { if (e.name === 'AbortError') return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(fichier);
+    a.download = nom;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    msg(`Fichier ${nom} téléchargé.`);
+  };
+  const input = document.getElementById('fichier');
+  document.getElementById('importer').onclick = () => input.click();
+  input.onchange = async () => {
+    const f = input.files[0];
+    if (!f) return;
+    try {
+      const nouveau = importer(await f.text());
+      const n = nouveau.historique.length;
+      if (!confirm(`Remplacer tes données actuelles par cette sauvegarde (${n} séance${n > 1 ? 's' : ''}) ?`)) return;
+      majEtat({ ...nouveau, notifsActives: etat.notifsActives });
+      msg('Sauvegarde restaurée.');
+      synchroniserNotifs();
+    } catch (e) {
+      msg(e instanceof SyntaxError ? 'Ce fichier n\'est pas une sauvegarde valide.' : e.message);
+    }
+    input.value = '';
+  };
 }
 
 // ---------- Choix du niveau ----------
@@ -406,7 +647,7 @@ function choixNiveau() {
       <h1 class="titre-niveau">Niveau</h1>
       <button id="retour" class="lien">Retour</button>
     </header>
-    <p class="petit">Changer de niveau remet le compteur du niveau à zéro.</p>
+    <p class="petit">Changer de niveau remet le compteur du niveau et l'ajustement à zéro.</p>
     ${NIVEAUX.map(n => `
       <button class="carte gauche ${n.numero === etat.niveau ? 'choisi' : ''}" data-n="${n.numero}">
         <span class="gros">${n.numero}. ${n.nom}</span>
@@ -417,7 +658,7 @@ function choixNiveau() {
   app.querySelectorAll('[data-n]').forEach(b => {
     b.onclick = () => {
       const n = Number(b.dataset.n);
-      if (n !== etat.niveau) { etat = changerNiveau(etat, n - etat.niveau); sauverEtat(); }
+      if (n !== etat.niveau) majEtat(changerNiveau(etat, n - etat.niveau));
       history.back();
     };
   });
@@ -425,14 +666,14 @@ function choixNiveau() {
 
 // ---------- Seance guidee ----------
 
-function lancerSeance(niveau, index) {
+// def : { type, nom, seance, echauffement, calme, index? }
+function lancerSeance(def) {
   initAudio();
   garderEcran();
   afficherNav(false);
-  const seance = seanceDe(niveau, index);
-  const corps = etapesSeance(seance, ECHAUFFEMENT, CALME);
+  const corps = etapesSeance(def.seance, def.echauffement, def.calme);
   const etapes = [{ type: 'pret', duree: PRET_SEC, exo: corps[0].exo }, ...corps];
-  run = { seance, etapes, i: 0, debut: Date.now(), fin: 0, restant: 0, pause: false, dernierBip: null, timer: null };
+  run = { def, etapes, i: 0, debut: Date.now(), fin: 0, restant: 0, pause: false, dernierBip: null, timer: null };
   allerVers('seance');
   demarrerEtape();
   run.timer = setInterval(tic, 200);
@@ -442,13 +683,24 @@ function arreterSeance() {
   if (!run) return;
   clearInterval(run.timer);
   run = null;
+  voix.taire();
   libererEcran();
+}
+
+function annonce(e) {
+  const nom = e.exo ? EXOS[e.exo].nom : '';
+  if (e.type === 'pret') return `Prêt ? Premier exercice : ${nom}.`;
+  if (e.type === 'repos') return `Repos. Ensuite, ${EXOS[e.suivant].nom}.`;
+  if (e.duree) return `${nom}. ${e.duree} secondes.`;
+  return `${nom}. ${e.reps} répétitions${EXOS[e.exo].cote ? ' par côté' : ''}.`;
 }
 
 function demarrerEtape() {
   const e = run.etapes[run.i];
   run.fin = e.duree ? Date.now() + e.duree * 1000 : 0;
   run.dernierBip = null;
+  run.ditDix = false;
+  dire(annonce(e));
   afficherEtape();
 }
 
@@ -468,9 +720,14 @@ function tic() {
   if (!e.duree) return;
   const reste = Math.ceil((run.fin - Date.now()) / 1000);
   if (reste <= 0) return etapeSuivante();
+  if (reste === 10 && e.duree >= 30 && !run.ditDix && e.type !== 'repos') {
+    run.ditDix = true;
+    dire('Encore 10 secondes.');
+  }
   if (reste <= 3 && run.dernierBip !== reste) {
     run.dernierBip = reste;
-    bip(660, 0.1);
+    if (reglages().voix && voix.voixPossible()) dire(String(reste));
+    else bip(660, 0.1);
     vibrer(60);
   }
   const el = document.getElementById('chrono');
@@ -487,24 +744,27 @@ function afficherEtape() {
   const pct = (run.i / run.etapes.length) * 100;
   const infoExo = e.exo ? EXOS[e.exo] : null;
 
-  let titre, consigne, centre;
+  let titre, consigne, centre, dessin = '';
   if (e.type === 'repos') {
     titre = 'Repos';
     consigne = '';
     centre = `<div id="chrono" class="minuteur">${e.duree}</div>
       <p class="suivant">Ensuite : <b>${EXOS[e.suivant].nom}</b></p>`;
+    dessin = `<div class="dessin petit-dessin">${figure(e.suivant)}</div>`;
   } else if (e.type === 'pret') {
     titre = 'On commence';
     consigne = `Premier exercice : ${infoExo.nom}`;
     centre = `<div id="chrono" class="minuteur">${e.duree}</div>`;
+    dessin = `<div class="dessin petit-dessin">${figure(e.exo)}</div>`;
   } else {
     titre = infoExo.nom;
     consigne = infoExo.consigne;
+    dessin = `<div class="dessin">${figure(e.exo)}</div>`;
     centre = e.duree
       ? `<div id="chrono" class="minuteur">${e.duree}</div>`
       : `<div class="reps">${e.reps}<small>${infoExo.cote ? 'par côté' : 'répétitions'}</small></div>`;
   }
-  const sousTitre = e.type === 'exo' ? `Tour ${e.tour} / ${e.toursTotal}` : '';
+  const sousTitre = e.type === 'exo' ? `Tour ${e.tour} / ${e.toursTotal}` : run.def.type !== 'programme' ? run.def.nom : '';
 
   app.className = 'seance' + (run.pause ? ' en-pause' : '');
   app.innerHTML = `
@@ -516,6 +776,7 @@ function afficherEtape() {
       </div>
     </div>
     <div class="seance-centre">
+      ${dessin}
       <h1 class="nom-exo">${titre}</h1>
       ${consigne ? `<p class="consigne">${consigne}</p>` : ''}
       ${centre}
@@ -548,41 +809,197 @@ function basculerPause() {
   } else {
     run.restant = Math.max(0, run.fin - Date.now());
     run.pause = true;
+    voix.taire();
   }
   afficherEtape();
 }
 
 function terminerSeance() {
   const duree = Math.round((Date.now() - run.debut) / 1000);
-  const seance = run.seance;
+  const def = run.def;
   arreterSeance();
-  etat = finirSeance(etat, new Date(), duree);
-  sauverEtat();
-  if (etat.notifsActives && notifs.notifsPossibles()) notifs.signalerSeanceFaite().catch(() => {});
+  const avant = etat;
+  majEtat(def.type === 'programme'
+    ? finirSeance(etat, new Date(), duree)
+    : enregistrerBonus(etat, def, new Date(), duree));
+  if (def.type !== 'etirements' && etat.notifsActives && notifs.notifsPossibles()) notifs.signalerSeanceFaite().catch(() => {});
+  const gagnes = nouveauxBadges(avant, etat);
   bip(1040, 0.2); setTimeout(() => bip(1320, 0.4), 220);
   vibrer([200, 100, 200, 100, 400]);
+  dire(gagnes.length ? `Bravo, séance terminée. Nouveau badge : ${gagnes[0].nom}.` : 'Bravo, séance terminée.');
 
   const sem = statsSemaine(etat.historique, new Date());
+  const demanderRessenti = def.type !== 'etirements';
   app.className = 'seance';
   app.innerHTML = `
     <div></div>
     <div class="seance-centre">
       <span class="etiquette">Terminé</span>
       <h1 class="nom-exo">Bravo</h1>
-      <p class="consigne">${seance.nom} &middot; ${formatMinutes(duree)}</p>
-      <p class="consigne">Cette semaine : ${sem.faites} / ${SEANCES_PAR_SEMAINE}</p>
-      ${peutMonter(etat) ? '<p class="consigne accent">Niveau terminé. Tu peux passer au suivant.</p>' : ''}
+      <p class="consigne">${def.nom} &middot; ${formatMinutes(duree)}</p>
+      ${def.type !== 'etirements' ? `<p class="consigne">Cette semaine : ${sem.faites} / ${SEANCES_PAR_SEMAINE}</p>` : ''}
+      ${peutMonter(etat) && def.type === 'programme' ? '<p class="consigne accent">Niveau terminé. Tu peux passer au suivant.</p>' : ''}
+      ${gagnes.map(b => `<div class="badge obtenu nouveau">${ICONES.badge}<b>Nouveau badge : ${b.nom}</b><span class="petit">${b.desc}</span></div>`).join('')}
     </div>
-    <button id="fini" class="principal">Retour à l'accueil</button>
+    ${demanderRessenti ? `
+    <div class="seance-bas">
+      <p class="petit centre">C'était comment ?</p>
+      <div class="rangee">
+        <button data-ressenti="facile">Trop facile</button>
+        <button data-ressenti="bien" class="principal moyen">Bien</button>
+        <button data-ressenti="dur">Trop dur</button>
+      </div>
+    </div>` : '<button id="fini" class="principal">Retour à l\'accueil</button>'}
   `;
-  document.getElementById('fini').onclick = () => { onglet = 'accueil'; history.back(); };
+  const fin = () => { onglet = 'accueil'; history.back(); };
+  app.querySelectorAll('[data-ressenti]').forEach(b => {
+    b.onclick = () => { majEtat(donnerRessenti(etat, b.dataset.ressenti)); fin(); };
+  });
+  const fini = document.getElementById('fini');
+  if (fini) fini.onclick = fin;
+}
+
+// ---------- Test de records ----------
+
+function lancerTest() {
+  initAudio();
+  garderEcran();
+  afficherNav(false);
+  test = { i: 0, valeurs: {}, enCours: true, timer: null, phase: 'attente', compte: 0, depart: 0 };
+  allerVers('test');
+  etapeTest();
+}
+
+function arreterTest() {
+  if (!test) return;
+  clearInterval(test.timer);
+  test = null;
+  libererEcran();
+}
+
+function etapeTest() {
+  clearInterval(test.timer);
+  const t = TEST_RECORDS[test.i];
+  const info = EXOS[t.exo];
+  const best = meilleursRecords(etat.records)[t.cle];
+  test.phase = 'attente';
+  test.compte = 0;
+
+  const rendre = () => {
+    let centre = '', boutons = '';
+    if (t.mode === 'chrono') {
+      if (test.phase === 'attente') boutons = '<button id="t-go" class="principal">Départ</button>';
+      if (test.phase === 'en-cours') { centre = `<div id="chrono" class="minuteur">0</div>`; boutons = '<button id="t-stop" class="principal">Stop</button>'; }
+      if (test.phase === 'saisie') { centre = `<div class="minuteur">${test.compte}<small class="unite">s</small></div>`; boutons = '<div class="rangee"><button id="t-refaire">Recommencer</button><button id="t-ok" class="principal moyen">Valider</button></div>'; }
+    } else if (t.mode === 'minute' && test.phase !== 'saisie') {
+      if (test.phase === 'attente') boutons = '<button id="t-go" class="principal">Départ (1 min)</button>';
+      if (test.phase === 'en-cours') { centre = `<div id="chrono" class="minuteur">60</div>`; boutons = '<p class="petit centre">Compte tes squats.</p>'; }
+    } else {
+      centre = `<div class="compteur">
+          <button id="t-moins" class="rond" aria-label="Moins">-</button>
+          <div class="reps">${test.compte}<small>${t.cle === 'pompes' ? 'pompes' : 'squats'}</small></div>
+          <button id="t-plus" class="rond" aria-label="Plus">+</button>
+        </div>`;
+      boutons = '<button id="t-ok" class="principal">Valider</button>';
+    }
+
+    app.className = 'seance';
+    app.innerHTML = `
+      <div class="seance-haut">
+        <div class="barre"><div style="width:${(test.i / TEST_RECORDS.length) * 100}%"></div></div>
+        <div class="ligne-stat">
+          <span class="etiquette">Test ${test.i + 1} / ${TEST_RECORDS.length}</span>
+          <span class="petit">${best ? `record : ${best}${t.mode === 'chrono' ? ' s' : ''}` : ''}</span>
+        </div>
+      </div>
+      <div class="seance-centre">
+        <div class="dessin">${figure(t.exo)}</div>
+        <h1 class="nom-exo">${t.mode === 'minute' ? 'Squats en 1 min' : t.cle === 'gainage' ? 'Gainage max' : 'Pompes max'}</h1>
+        <p class="consigne">${t.consigne}</p>
+        ${centre}
+      </div>
+      <div class="seance-bas">${boutons}<button id="t-quitter" class="lien">Quitter le test</button></div>
+    `;
+    const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
+    on('t-go', () => {
+      test.phase = 'en-cours';
+      test.depart = Date.now();
+      dire(t.mode === 'minute' ? 'Partez. Une minute.' : 'Partez.');
+      bip(1040, 0.3);
+      rendre();
+      test.timer = setInterval(() => {
+        const ecoule = (Date.now() - test.depart) / 1000;
+        const el = document.getElementById('chrono');
+        if (t.mode === 'chrono') { if (el) el.textContent = Math.floor(ecoule); return; }
+        const reste = Math.ceil(60 - ecoule);
+        if (el) el.textContent = Math.max(0, reste);
+        if (reste <= 3 && reste > 0 && test.dernierBip !== reste) { test.dernierBip = reste; dire(String(reste)); vibrer(60); }
+        if (reste <= 0) {
+          clearInterval(test.timer);
+          bip(1320, 0.4); vibrer([200, 100, 200]); dire('Stop. Combien de squats ?');
+          test.phase = 'saisie';
+          rendre();
+        }
+      }, 200);
+    });
+    on('t-stop', () => {
+      clearInterval(test.timer);
+      test.compte = Math.floor((Date.now() - test.depart) / 1000);
+      bip(1320, 0.3);
+      dire(`${test.compte} secondes.`);
+      test.phase = 'saisie';
+      rendre();
+    });
+    on('t-quitter', () => history.back());
+    on('t-refaire', () => { test.phase = 'attente'; test.compte = 0; rendre(); });
+    on('t-moins', () => { test.compte = Math.max(0, test.compte - 1); rendre(); });
+    on('t-plus', () => { test.compte++; rendre(); });
+    on('t-ok', () => {
+      test.valeurs[t.cle] = test.compte;
+      test.i++;
+      if (test.i < TEST_RECORDS.length) etapeTest();
+      else finirTest();
+    });
+  };
+  rendre();
+}
+
+function finirTest() {
+  const avantBest = meilleursRecords(etat.records);
+  const avant = etat;
+  const r = { date: new Date().toISOString(), ...test.valeurs };
+  majEtat(ajouterRecord(etat, r));
+  const gagnes = nouveauxBadges(avant, etat);
+  test.enCours = false;
+  clearInterval(test.timer);
+  libererEcran();
+  const nouveaux = TEST_RECORDS.filter(t => (etat.records.length > 1) && r[t.cle] > avantBest[t.cle]);
+  dire(nouveaux.length ? 'Nouveau record. Bravo.' : 'Test terminé.');
+
+  const ligne = (cle, nom, unite = '') => `
+    <li><span>${nom}</span><span class="${nouveaux.some(t => t.cle === cle) ? 'accent' : ''}">${r[cle]}${unite}${nouveaux.some(t => t.cle === cle) ? ' (record)' : ''}</span></li>`;
+  app.className = 'seance';
+  app.innerHTML = `
+    <div></div>
+    <div class="seance-centre">
+      <span class="etiquette">Test terminé</span>
+      <h1 class="nom-exo">${nouveaux.length ? 'Nouveau record' : 'Bien joué'}</h1>
+      <ul class="liste-exos resultat">
+        ${ligne('pompes', 'Pompes')}${ligne('gainage', 'Gainage', ' s')}${ligne('squats', 'Squats en 1 min')}
+      </ul>
+      <p class="consigne">Prochain test dans 4 semaines.</p>
+      ${gagnes.map(b => `<div class="badge obtenu nouveau">${ICONES.badge}<b>Nouveau badge : ${b.nom}</b><span class="petit">${b.desc}</span></div>`).join('')}
+    </div>
+    <button id="fini" class="principal">Voir mes progrès</button>
+  `;
+  document.getElementById('fini').onclick = () => { onglet = 'progres'; history.back(); };
 }
 
 // ---------- Demarrage ----------
 
 history.replaceState({ ecran: 'accueil' }, '');
 afficherOnglet();
-memoriserProchaine();
+memoriserInfosNotif();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

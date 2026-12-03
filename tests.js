@@ -2,8 +2,12 @@ import {
   etapesSeance, debutSemaine, statsSemaine, prochaineSeance,
   peutMonter, finirSeance, changerNiveau, etatInitial, SEANCES_POUR_MONTER,
   planningSemaine, statsHistorique, changerJour,
+  ajusterSeance, donnerRessenti, enregistrerBonus, compte,
+  listeBadges, nouveauxBadges, meilleursRecords, testDu, ajouterRecord,
+  semainesGraphique, exporter, importer,
 } from './logique.js';
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS } from './programme.js';
+import { aUneFigure, figure } from './figures.js';
 
 const resultats = [];
 function test(nom, fn) {
@@ -233,10 +237,137 @@ test('statsHistorique : serie cassee par une semaine faible', () => {
   egal(statsHistorique(h, JEUDI).serie, 0);
 });
 
+// ---- Ressenti / ajustement ----
+test('ajusterSeance : +10 % par cran, arrondis', () => {
+  const s = ajusterSeance(seance, 2);
+  egal(s.exos[0].reps, 12);       // 10 * 1.2
+  egal(s.exos[1].duree, 35);      // 30 * 1.2 = 36 -> multiple de 5
+  egal(ajusterSeance(seance, 0), seance);
+});
+
+test('ajusterSeance : jamais sous 1 rep ni 10 s', () => {
+  const s = ajusterSeance({ ...seance, exos: [{ exo: 'a', reps: 1 }, { exo: 'b', duree: 10 }] }, -3);
+  egal([s.exos[0].reps, s.exos[1].duree], [1, 10]);
+});
+
+test('donnerRessenti : facile monte, dur baisse, borne -3..3, note la seance', () => {
+  let e = finirSeance(etatInitial(), new Date(), 100);
+  e = donnerRessenti(e, 'facile');
+  egal(e.ajust, 1);
+  egal(e.historique[0].ressenti, 'facile');
+  e = donnerRessenti(donnerRessenti(e, 'dur'), 'dur');
+  egal(e.ajust, -1);
+  for (let i = 0; i < 5; i++) e = donnerRessenti(e, 'dur');
+  egal(e.ajust, -3);
+  egal(donnerRessenti(e, 'bien').ajust, -3);
+});
+
+test('changerNiveau : remet l ajustement a zero et retient le niveau max', () => {
+  const e = changerNiveau({ ...etatInitial(), ajust: 2 }, 2);
+  egal([e.ajust, e.niveauMax], [0, 3]);
+  egal(changerNiveau(e, -1).niveauMax, 3);
+});
+
+// ---- Seances bonus ----
+test('enregistrerBonus : historique sans toucher a la progression', () => {
+  const e = enregistrerBonus(etatInitial(), { type: 'express', nom: 'Express' }, new Date(2026, 11, 2), 600);
+  egal([e.faitesNiveau, e.rotation, e.historique.length], [0, 0, 1]);
+  egal(e.historique[0].type, 'express');
+  egal(e.historique[0].nom, 'Express');
+});
+
+test('etirements : ne comptent pas dans la semaine', () => {
+  let e = enregistrerBonus(etatInitial(), { type: 'etirements', nom: 'Etirements' }, new Date(2026, 11, 2, 10), 480);
+  egal(statsSemaine(e.historique.filter(compte), JEUDI).faites, 0);
+  egal(planningSemaine(e, JEUDI)[2].statut, 'repos');
+  e = enregistrerBonus(e, { type: 'express', nom: 'Express' }, new Date(2026, 11, 2, 18), 600);
+  egal(planningSemaine(e, JEUDI)[2].statut, 'fait');
+  egal(planningSemaine(e, JEUDI)[2].nom, 'Express');
+});
+
+// ---- Badges ----
+test('listeBadges : premiere seance et semaine parfaite', () => {
+  const h = [1, 2, 3, 4].map(j => ({ date: new Date(2026, 10, 23 + j - 1, 18).toISOString(), duree: 900, niveau: 1, index: 0 }));
+  const b = listeBadges({ ...etatInitial(), historique: h });
+  const obtenu = id => b.find(x => x.id === id).obtenu;
+  egal([obtenu('premiere'), obtenu('semaine'), obtenu('dix'), obtenu('niveau3')], [true, true, false, false]);
+});
+
+test('listeBadges : horaires matin et soir', () => {
+  const h = [{ date: new Date(2026, 10, 2, 7, 30).toISOString(), duree: 1 }, { date: new Date(2026, 10, 3, 21, 30).toISOString(), duree: 1 }];
+  const b = listeBadges({ ...etatInitial(), historique: h });
+  egal([b.find(x => x.id === 'matin').obtenu, b.find(x => x.id === 'soir').obtenu], [true, true]);
+});
+
+test('nouveauxBadges : seulement ceux gagnes entre deux etats', () => {
+  const avant = etatInitial();
+  const apres = finirSeance(avant, new Date(2026, 10, 2, 12), 100);
+  egal(nouveauxBadges(avant, apres).map(b => b.id), ['premiere']);
+});
+
+// ---- Records ----
+test('meilleursRecords et testDu', () => {
+  let e = etatInitial();
+  egal(testDu(e, JEUDI), true);
+  e = ajouterRecord(e, { date: new Date(2026, 10, 20).toISOString(), pompes: 12, gainage: 45, squats: 30 });
+  e = ajouterRecord(e, { date: new Date(2026, 11, 1).toISOString(), pompes: 10, gainage: 60, squats: 32 });
+  egal(meilleursRecords(e.records), { pompes: 12, gainage: 60, squats: 32 });
+  egal(testDu(e, JEUDI), false);
+  egal(testDu(e, new Date(2026, 11, 29)), true);
+});
+
+// ---- Graphique ----
+test('semainesGraphique : n semaines, de la plus ancienne, avec zeros', () => {
+  const h = [
+    { date: new Date(2026, 10, 24).toISOString(), duree: 600 },
+    { date: new Date(2026, 11, 1).toISOString(), duree: 900 },
+    { date: new Date(2026, 11, 2).toISOString(), duree: 300, type: 'etirements' },
+  ];
+  const g = semainesGraphique(h, JEUDI, 3);
+  egal(g.map(s => s.seances), [0, 1, 1]);
+  egal(g.map(s => s.minutes), [0, 10, 20]);
+  egal(g[2].debut.getDate(), 30);
+});
+
+// ---- Sauvegarde ----
+test('exporter puis importer redonne le meme etat', () => {
+  const e = finirSeance(etatInitial(), new Date(2026, 10, 2), 100);
+  egal(importer(exporter(e)), e);
+});
+
+test('importer : refuse un mauvais fichier', () => {
+  for (const t of ['pas du json', '{"app":"autre"}', '{"app":"sport-maison","etat":{"niveau":9,"historique":[]}}']) {
+    let ok = false;
+    try { importer(t); } catch { ok = true; }
+    if (!ok) throw new Error('accepte : ' + t);
+  }
+});
+
+test('bonus : 5 seances par niveau, exos connus', () => {
+  for (let n = 1; n <= 6; n++) {
+    const b = seancesBonus(n);
+    egal(b.map(x => x.type), ['express', 'abdos', 'haut', 'jambes', 'etirements']);
+    b.forEach(x => [...x.seance.exos, ...x.echauffement, ...x.calme].forEach(e => { if (!EXOS[e.exo]) throw new Error(e.exo); }));
+  }
+  TEST_RECORDS.forEach(t => { if (!EXOS[t.exo]) throw new Error(t.exo); });
+});
+
+test('figures : chaque exercice a son animation', () => {
+  const manque = Object.keys(EXOS).filter(id => !aUneFigure(id));
+  egal(manque, []);
+  if (!figure('pompes').includes('<animate')) throw new Error('pas anime');
+});
+
 // Affichage
 const ok = resultats.filter(r => r.ok).length;
-document.body.innerHTML =
-  `<h1 id="bilan">${ok} / ${resultats.length} OK</h1><ul>` +
-  resultats.map(r => `<li style="color:${r.ok ? 'green' : 'red'}">${r.nom}${r.ok ? '' : ' : ' + r.err}</li>`).join('') +
-  '</ul>';
-window.__resultats = resultats;
+if (typeof document !== 'undefined') {
+  document.body.innerHTML =
+    `<h1 id="bilan">${ok} / ${resultats.length} OK</h1><ul>` +
+    resultats.map(r => `<li style="color:${r.ok ? 'green' : 'red'}">${r.nom}${r.ok ? '' : ' : ' + r.err}</li>`).join('') +
+    '</ul>';
+  window.__resultats = resultats;
+} else {
+  for (const r of resultats) if (!r.ok) console.log('ECHEC', r.nom, ':', r.err);
+  console.log(`${ok} / ${resultats.length} OK`);
+  if (ok !== resultats.length) process.exitCode = 1;
+}

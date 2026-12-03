@@ -32,7 +32,7 @@ async function abonnementActuel() {
 }
 
 // Demande la permission, abonne le telephone, envoie le planning au serveur.
-export async function activer(planning) {
+export async function activer(planning, relance = true) {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('refus');
   const reg = await navigator.serviceWorker.ready;
@@ -40,7 +40,7 @@ export async function activer(planning) {
   if (!sub) {
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: versOctets(CLE_PUBLIQUE) });
   }
-  await envoyer('/abonner', { abonnement: sub.toJSON(), jours: planning.jours, heure: planning.heure, fuseau: fuseau() });
+  await envoyer('/abonner', { abonnement: sub.toJSON(), jours: planning.jours, heure: planning.heure, fuseau: fuseau(), relance });
 }
 
 export async function desactiver() {
@@ -50,9 +50,9 @@ export async function desactiver() {
   await sub.unsubscribe();
 }
 
-export async function majPlanning(planning) {
+export async function majPlanning(planning, relance = true) {
   const sub = await abonnementActuel();
-  if (sub) await envoyer('/abonner', { abonnement: sub.toJSON(), jours: planning.jours, heure: planning.heure, fuseau: fuseau() });
+  if (sub) await envoyer('/abonner', { abonnement: sub.toJSON(), jours: planning.jours, heure: planning.heure, fuseau: fuseau(), relance });
 }
 
 // Seance faite : pas de rappel aujourd'hui.
@@ -68,9 +68,10 @@ export async function tester() {
 }
 
 // Le service worker lit ce texte pour ecrire la notification.
-export async function memoriserProchaine(texte) {
+// heure : heure du rappel, pour reconnaitre une relance (plus tard).
+export async function memoriserProchaine(texte, heure) {
   try {
     const c = await caches.open('sport-infos');
-    await c.put('infos-notif', new Response(JSON.stringify({ texte })));
+    await c.put('infos-notif', new Response(JSON.stringify({ texte, heure })));
   } catch { /* rien */ }
 }

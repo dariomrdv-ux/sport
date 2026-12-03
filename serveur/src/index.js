@@ -1,11 +1,11 @@
 // Serveur de rappels pour l'appli Sport maison (Cloudflare Worker).
-// - POST /abonner     { abonnement, jours, heure, fuseau }
+// - POST /abonner     { abonnement, jours, heure, fuseau, relance }
 // - POST /desabonner  { endpoint }
 // - POST /fait        { endpoint }   seance faite : pas de rappel aujourd'hui
 // - POST /test        { endpoint }   envoie un rappel tout de suite
-// - cron toutes les 5 min : envoie les rappels dus.
+// - cron toutes les 5 min : envoie les rappels et relances dus.
 
-import { doitEnvoyer, heureLocale } from './regles.js';
+import { doitEnvoyer, doitRelancer, heureLocale } from './regles.js';
 import { envoyerPush } from './vapid.js';
 
 const ORIGINES = ['https://dariomrdv-ux.github.io', 'http://localhost:8791'];
@@ -62,7 +62,11 @@ export default {
       const cle = await cleDe(c.abonnement.endpoint);
       const avant = await env.ABOS.get(cle, 'json');
       await env.ABOS.put(cle, JSON.stringify({
-        abonnement: c.abonnement, jours: c.jours, heure: c.heure, fuseau: c.fuseau, dernier: avant?.dernier ?? null,
+        abonnement: c.abonnement, jours: c.jours, heure: c.heure, fuseau: c.fuseau,
+        relance: c.relance !== false,
+        dernierRappel: avant?.dernierRappel ?? avant?.dernier ?? null,
+        dernierFait: avant?.dernierFait ?? null,
+        dernierRelance: avant?.dernierRelance ?? null,
       }));
       return json(req, { ok: true });
     }
@@ -78,7 +82,7 @@ export default {
     if (!abo) return json(req, { erreur: 'inconnu' }, 404);
 
     if (chemin === '/fait') {
-      abo.dernier = heureLocale(new Date(), abo.fuseau).date;
+      abo.dernierFait = heureLocale(new Date(), abo.fuseau).date;
       await env.ABOS.put(cle, JSON.stringify(abo));
       return json(req, { ok: true });
     }
@@ -95,10 +99,12 @@ export default {
       const { keys } = await env.ABOS.list();
       for (const { name } of keys) {
         const abo = await env.ABOS.get(name, 'json');
-        if (!abo || !doitEnvoyer(abo, maintenant)) continue;
+        if (!abo) continue;
+        const champ = doitEnvoyer(abo, maintenant) ? 'dernierRappel' : doitRelancer(abo, maintenant) ? 'dernierRelance' : null;
+        if (!champ) continue;
         const status = await envoyer(env, name, abo);
         if (status < 300) {
-          abo.dernier = heureLocale(maintenant, abo.fuseau).date;
+          abo[champ] = heureLocale(maintenant, abo.fuseau).date;
           await env.ABOS.put(name, JSON.stringify(abo));
         }
       }

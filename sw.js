@@ -1,8 +1,8 @@
 // Hors ligne : reseau d'abord (pour avoir les mises a jour), cache sinon.
 // Notifications : le serveur envoie un push vide, on ecrit le texte ici.
-const CACHE = 'sport-maison-v3';
+const CACHE = 'sport-maison-v4';
 const FICHIERS = [
-  './', 'index.html', 'style.css', 'app.js', 'logique.js', 'programme.js', 'stockage.js', 'notifs.js',
+  './', 'index.html', 'style.css', 'app.js', 'logique.js', 'programme.js', 'stockage.js', 'notifs.js', 'figures.js', 'voix.js',
   'manifest.json', 'icone.svg', 'icone-192.png', 'icone-512.png',
 ];
 
@@ -32,21 +32,30 @@ self.addEventListener('fetch', e => {
   );
 });
 
+// Rappel a l'heure prevue, ou relance (au moins 2 h apres l'heure prevue).
 async function texteRappel() {
+  let infos = {};
   try {
     const rep = await (await caches.open('sport-infos')).match('infos-notif');
-    if (rep) return (await rep.json()).texte;
+    if (rep) infos = await rep.json();
   } catch { /* rien */ }
-  return 'Ta séance t\'attend.';
+  const corps = infos.texte || 'Ta séance t\'attend.';
+  if (infos.heure) {
+    const [h, m] = infos.heure.split(':').map(Number);
+    const maintenant = new Date();
+    const ecart = maintenant.getHours() * 60 + maintenant.getMinutes() - (h * 60 + m);
+    if (ecart >= 120) return { titre: 'Pas encore fait ta séance ?', corps: 'Il est encore temps. ' + corps };
+  }
+  return { titre: 'C\'est l\'heure du sport', corps };
 }
 
 self.addEventListener('push', e => {
   let donnees = {};
   try { donnees = e.data ? e.data.json() : {}; } catch { /* push vide */ }
   e.waitUntil((async () => {
-    const corps = donnees.corps || await texteRappel();
-    await self.registration.showNotification(donnees.titre || 'C\'est l\'heure du sport', {
-      body: corps,
+    const t = await texteRappel();
+    await self.registration.showNotification(donnees.titre || t.titre, {
+      body: donnees.corps || t.corps,
       icon: 'icone-192.png',
       badge: 'icone-192.png',
       tag: 'rappel-seance',
