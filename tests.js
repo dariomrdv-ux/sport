@@ -1,6 +1,7 @@
 import {
   etapesSeance, debutSemaine, statsSemaine, prochaineSeance,
   peutMonter, finirSeance, changerNiveau, etatInitial, SEANCES_POUR_MONTER,
+  planningSemaine, statsHistorique, changerJour,
 } from './logique.js';
 import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME } from './programme.js';
 
@@ -153,6 +154,83 @@ test('programme : plus dur a chaque niveau', () => {
     const a = NIVEAUX[i - 1].seances[0], b = NIVEAUX[i].seances[0];
     if (!(b.tours >= a.tours && b.reposExo <= a.reposExo)) throw new Error('niveau ' + (i + 1));
   }
+});
+
+// ---- Planning ----
+const JEUDI = new Date(2026, 11, 3, 12, 0); // semaine du lundi 30 nov
+
+test('etatInitial : planning par defaut L M J V a 18:00', () => {
+  egal(etatInitial().planning, { jours: [0, 1, 3, 4], heure: '18:00' });
+});
+
+test('planningSemaine : fait / manque / prevu / repos', () => {
+  const e = {
+    ...etatInitial(),
+    rotation: 1,
+    historique: [{ date: new Date(2026, 10, 30, 18).toISOString(), niveau: 1, index: 0, duree: 900 }],
+  };
+  const p = planningSemaine(e, JEUDI);
+  egal(p.map(j => j.statut), ['fait', 'manque', 'repos', 'prevu', 'prevu', 'repos', 'repos']);
+  egal(p.map(j => j.seance), [0, null, null, 1, 2, null, null]);
+  egal(p[3].aujourdhui, true);
+});
+
+test('planningSemaine : seance faite un jour de repos compte', () => {
+  const e = {
+    ...etatInitial(),
+    rotation: 1,
+    historique: [{ date: new Date(2026, 11, 2, 9).toISOString(), niveau: 1, index: 0, duree: 900 }],
+  };
+  const p = planningSemaine(e, JEUDI);
+  egal(p[2].statut, 'fait');
+  egal(p[2].seance, 0);
+});
+
+test('planningSemaine : rotation boucle apres D', () => {
+  const e = { ...etatInitial(), rotation: 3 };
+  const p = planningSemaine(e, new Date(2026, 10, 30, 8)); // lundi
+  egal(p.filter(j => j.statut === 'prevu').map(j => j.seance), [3, 0, 1, 2]);
+});
+
+test('changerJour : ajoute, retire, garde trie', () => {
+  let e = etatInitial();
+  e = changerJour(e, 2);
+  egal(e.planning.jours, [0, 1, 2, 3, 4]);
+  e = changerJour(e, 0);
+  egal(e.planning.jours, [1, 2, 3, 4]);
+});
+
+test('statsHistorique : totaux et semaines groupees', () => {
+  const h = [
+    { date: new Date(2026, 10, 24).toISOString(), duree: 600 },
+    { date: new Date(2026, 11, 1).toISOString(), duree: 900 },
+    { date: new Date(2026, 11, 3).toISOString(), duree: 1200 },
+  ];
+  const s = statsHistorique(h, JEUDI);
+  egal(s.total, 3);
+  egal(s.dureeTotale, 2700);
+  egal(s.semaines.length, 2);
+  egal(s.semaines[0].seances.length, 2, 'semaine recente en premier');
+  egal(s.semaines[0].seances[0].duree, 1200, 'seance recente en premier');
+});
+
+test('statsHistorique : serie de semaines a 4 seances', () => {
+  const h = [];
+  const ajoute = (m, j) => h.push({ date: new Date(2026, m, j, 10).toISOString(), duree: 1 });
+  [16, 17, 19, 20].forEach(j => ajoute(10, j)); // sem 16 nov : 4
+  [23, 24, 26, 27].forEach(j => ajoute(10, j)); // sem 23 nov : 4
+  ajoute(10, 30);                                 // sem en cours : 1
+  egal(statsHistorique(h, JEUDI).serie, 2);
+  [1, 2, 3].forEach(j => ajoute(11, j));          // sem en cours : 4
+  egal(statsHistorique(h, JEUDI).serie, 3);
+});
+
+test('statsHistorique : serie cassee par une semaine faible', () => {
+  const h = [];
+  const ajoute = (m, j) => h.push({ date: new Date(2026, m, j, 10).toISOString(), duree: 1 });
+  [16, 17, 19, 20].forEach(j => ajoute(10, j));
+  [23, 24].forEach(j => ajoute(10, j));
+  egal(statsHistorique(h, JEUDI).serie, 0);
 });
 
 // Affichage

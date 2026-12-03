@@ -1,0 +1,14 @@
+name = "sport-notifs"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[kv_namespaces]]
+binding = "ABOS"
+id = "29dcc2a7188b4efa93344d4071928267"
+
+[vars]
+VAPID_PUBLIQUE = "BBzrd7hARmiEvGUQwTRuqwA0Y1tt2ZsFurfhGxOVkuzcVXI3vZ0_DFMVpe86NyqsstLPyET0AgDEtc0Sxzca6jw"
+VAPID_CONTACT = "https://dariomrdv-ux.github.io/sport/"

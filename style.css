@@ -47,10 +47,16 @@ h1, h2, p { margin: 0; }
 /* Semaine */
 .semaine { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .jour { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--doux); }
-.pastille { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--ligne); }
-.jour.fait .pastille { background: var(--accent); border-color: var(--accent); }
+.pastille { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--ligne); }
+.pastille {
+  display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: var(--doux);
+}
+.jour.fait .pastille { background: var(--accent); border-color: var(--accent); color: #1a0d02; }
+.jour.prevu .pastille { border-color: var(--accent); color: var(--accent); }
+.jour.manque .pastille { border-style: dashed; border-color: var(--danger); }
 .jour.auj { color: var(--texte); font-weight: 700; }
-.jour.auj .pastille { border-color: var(--texte); }
+.jour.auj .pastille { box-shadow: 0 0 0 3px var(--fond), 0 0 0 5px var(--texte); }
 .ligne-stat { display: flex; justify-content: space-between; align-items: baseline; }
 .gros { font-size: 22px; font-weight: 800; }
 
@@ -104,6 +110,75 @@ button:active { transform: scale(.98); }
 .en-pause .minuteur { opacity: .4; }
 
 /* Historique */
-.histo li { padding: 10px 0; border-bottom: 1px solid var(--ligne); }
-.histo li:last-child { border-bottom: 0; }
 .vide { color: var(--doux); text-align: center; padding: 30px 0; }
+
+/* Divers */
+.moyen { font-size: 17px; padding: 14px; }
+.gauche { text-align: left; align-self: flex-start; padding-left: 0; }
+button.carte { width: 100%; text-align: left; }
+.carte.choisi { border-color: var(--accent); }
+.accent { color: var(--accent); }
+h2 { font-size: 19px; }
+
+/* Menu du bas */
+#app.avec-nav { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+#nav {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; justify-content: center; gap: 4px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  background: rgba(17, 20, 24, .92);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--ligne);
+}
+#nav[hidden] { display: none; }
+#nav button {
+  flex: 1; max-width: 160px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: none; padding: 8px 4px; border-radius: 12px;
+  color: var(--doux); font-size: 12px; font-weight: 700;
+}
+#nav svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#nav button.actif { color: var(--accent); background: rgba(255, 122, 26, .1); }
+
+/* Planning */
+.choix-jours { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.choix-jours button { padding: 12px 0; border-radius: 12px; background: var(--fond); border: 1px solid var(--ligne); color: var(--doux); }
+.choix-jours button.actif { background: var(--accent); border-color: var(--accent); color: #1a0d02; }
+.jours-liste { list-style: none; margin: 0; padding: 0; }
+.jours-liste li {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--ligne);
+}
+.jours-liste li:last-child { border-bottom: 0; }
+.jours-liste li > div { display: flex; flex-direction: column; gap: 2px; }
+.jours-liste li.auj b { color: var(--accent); }
+.tag {
+  font-size: 12px; font-weight: 800; padding: 5px 9px; border-radius: 8px;
+  background: var(--fond); color: var(--doux); white-space: nowrap;
+}
+.tag.fait { background: var(--accent); color: #1a0d02; }
+.tag.prevu { border: 1px solid var(--accent); color: var(--accent); }
+.tag.manque { color: var(--danger); }
+input[type=time] {
+  font: inherit; font-weight: 700; color: var(--texte);
+  background: var(--fond); border: 1px solid var(--ligne); border-radius: 10px; padding: 8px 10px;
+  color-scheme: dark;
+}
+
+/* Historique */
+.tuiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tuile {
+  background: var(--carte); border: 1px solid var(--ligne); border-radius: var(--r);
+  padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; text-align: center;
+}
+.tuile .gros { color: var(--accent); }
+.h-semaine { font-size: 17px; }
+.histo { list-style: none; margin: 0; padding: 0; }
+.histo li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--ligne); }
+.histo li:last-child { border-bottom: 0; }
+.lettre {
+  width: 36px; height: 36px; flex: none; border-radius: 10px;
+  display: grid; place-items: center; font-weight: 800;
+  background: rgba(255, 122, 26, .15); color: var(--accent);
+}
+.histo-info { flex: 1; display: flex; flex-direction: column; gap: 2px; }
