@@ -1,4 +1,4 @@
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps, finisherDe, NOMS_MUSCLES, MUSCLES } from './programme.js';
 import {
   etapesSeance, statsSemaine, prochaineSeance, peutMonter, finirSeance,
   changerNiveau, planningSemaine, changerJour, statsHistorique,
@@ -7,6 +7,7 @@ import {
   semainesGraphique, exporter, importer,
   remplacer, appliquerRemplacements, xpTotal, xpSeance, rangDe, calendrier,
   calories, poidsActuel, conseilRepos, ajouterMesure, donnerEffort,
+  semaineRecup, alleger, enregistrerFinisher, meilleurFinisher, debutSemaine, CYCLE_RECUP,
   SEANCES_POUR_MONTER, SEANCES_PAR_SEMAINE, NIVEAU_MAX,
 } from './logique.js';
 import { charger, sauver } from './stockage.js';
@@ -38,8 +39,16 @@ function seanceDe(niveau, index) {
 
 // Seance du programme avec ajustement (ressenti) et exos remplaces.
 function seanceProgramme(index) {
-  return personnaliser(seanceDe(etat.niveau, index));
+  const s = personnaliser(seanceDe(etat.niveau, index));
+  return enRecup() ? alleger(s) : s;
 }
+
+function enRecup() {
+  return semaineRecup(etat.historique, new Date(), etat.recupIgnoree ?? null);
+}
+
+const etapesDe = s => etapesSeance(s, s.echauffement || ECHAUFFEMENT, s.calme || CALME);
+const listeMuscles = s => (s.muscles || []).map(m => NOMS_MUSCLES[m]).join(', ');
 
 function personnaliser(seance) {
   return appliquerRemplacements(ajusterSeance(seance, etat.ajust || 0), etat.remplacements, estTemps);
@@ -87,7 +96,7 @@ function sauverEtat() {
 function memoriserInfosNotif() {
   const { index } = prochaineSeance(etat);
   const s = seanceProgramme(index);
-  const min = dureeEstimee(etapesSeance(s, ECHAUFFEMENT, CALME));
+  const min = dureeEstimee(etapesDe(s));
   notifs.memoriserProchaine(`Séance ${LETTRES[index]} : ${s.nom}. Environ ${min} min.`, etat.planning.heure);
 }
 
@@ -167,6 +176,7 @@ function allerVers(ecran) {
 }
 
 window.addEventListener('popstate', () => {
+  clearInterval(finisherTimer);
   if (run || test?.enCours) {
     const quoi = run ? 'la séance ? Elle ne sera pas comptée.' : 'le test ? Rien ne sera enregistré.';
     if (confirm(`Quitter ${quoi}`)) {
@@ -219,7 +229,8 @@ function accueil() {
   const auj = semaine.find(j => j.aujourdhui);
   const { index } = prochaineSeance(etat);
   const seance = seanceProgramme(index);
-  const etapes = etapesSeance(seance, ECHAUFFEMENT, CALME);
+  const etapes = etapesDe(seance);
+  const recup = enRecup();
   const ajust = etat.ajust || 0;
 
   let message, repos = false;
@@ -261,6 +272,13 @@ function accueil() {
       </div>
     </section>` : ''}
 
+    ${recup ? `
+    <section class="carte bandeau-repos">
+      <p class="gros">Semaine de récup</p>
+      <p class="petit">Après ${CYCLE_RECUP - 1} semaines d'entraînement, une semaine plus légère (un tour de moins, 20 % de volume en moins) laisse ton corps se renforcer. Tu repars plus fort la semaine prochaine.</p>
+      <button id="recup-non" class="lien gauche">Garder une semaine normale</button>
+    </section>` : ''}
+
     ${conseilRepos(etat.historique) && auj.statut !== 'fait' ? `
     <section class="carte bandeau-repos">
       <p class="gros">Pense à récupérer</p>
@@ -276,11 +294,13 @@ function accueil() {
 
     <section class="carte">
       <p class="petit">Prochaine séance ${LETTRES[index]} &middot; environ ${dureeEstimee(etapes)} min &middot; ${seance.tours} tours</p>
-      <h2>${seance.nom}</h2>
+      <h2>${seance.nom}${recup ? ' <span class="tag">allégée</span>' : ''}</h2>
+      ${seance.muscles ? `<p class="petit">Muscles : ${listeMuscles(seance)}</p>` : ''}
       ${ajust ? `<p class="petit accent">Ajustée selon ton ressenti : ${ajust > 0 ? '+' : ''}${ajust * 10} %</p>` : ''}
       <ul class="liste-exos">
         ${seance.exos.map(e => `<li><span>${EXOS[e.exo].nom}</span><span>${texteQuantite(e)}</span></li>`).join('')}
       </ul>
+      <button id="voir-prog" class="lien gauche">Comment est construit le programme</button>
     </section>
 
     <button id="go" class="principal">${repos ? 'Commencer quand même' : 'Commencer'}</button>
@@ -306,7 +326,7 @@ function accueil() {
   `;
 
   document.getElementById('go').onclick = () => lancerSeance({
-    type: 'programme', nom: seance.nom, index, seance, echauffement: ECHAUFFEMENT, calme: CALME,
+    type: 'programme', nom: seance.nom, zone: seance.zone, index, seance, echauffement: seance.echauffement, calme: seance.calme,
   });
   app.querySelectorAll('[data-bonus]').forEach(b => {
     b.onclick = () => {
@@ -316,6 +336,9 @@ function accueil() {
     };
   });
   document.getElementById('reglages').onclick = () => { allerVers('reglages'); ecranReglages(); };
+  document.getElementById('voir-prog').onclick = () => { allerVers('programme'); ecranProgramme(); };
+  const recupNon = document.getElementById('recup-non');
+  if (recupNon) recupNon.onclick = () => { majEtat({ ...etat, recupIgnoree: debutSemaine(new Date()).getTime() }); accueil(); };
   if (testAFaire) document.getElementById('test-go').onclick = lancerTest;
   if (montee) {
     document.getElementById('monter').onclick = () => { majEtat(changerNiveau(etat, 1)); accueil(); };
@@ -679,6 +702,12 @@ function ecranReglages() {
     </header>
 
     <section class="carte">
+      <h2>Le programme</h2>
+      <p class="petit">Comment les séances sont construites, et pourquoi.</p>
+      <button id="voir-programme">Voir le programme</button>
+    </section>
+
+    <section class="carte">
       <h2>Apparence</h2>
       <div class="segments">
         ${[['sombre', 'Sombre'], ['clair', 'Clair'], ['auto', 'Auto']].map(([v, n]) => `<button data-theme-choix="${v}" class="${r.theme === v ? 'actif' : ''}">${n}</button>`).join('')}
@@ -731,6 +760,7 @@ function ecranReglages() {
   `;
 
   document.getElementById('retour').onclick = () => history.back();
+  document.getElementById('voir-programme').onclick = () => { allerVers('programme'); ecranProgramme(); };
   app.querySelectorAll('[data-reglage]').forEach(c => {
     c.onchange = () => {
       majEtat({ ...etat, reglages: { ...reglages(), [c.dataset.reglage]: c.checked } });
@@ -792,6 +822,62 @@ function ecranReglages() {
     }
     input.value = '';
   };
+}
+
+// ---------- Le programme (explications) ----------
+
+function ecranProgramme() {
+  afficherNav(false);
+  const niveau = NIVEAUX[etat.niveau - 1];
+  const parMuscle = MUSCLES.map(m => [m, niveau.seances.filter(s => s.muscles.includes(m)).map(s => LETTRES[niveau.seances.indexOf(s)])]);
+  app.className = '';
+  app.innerHTML = `
+    <header class="ligne-stat centre-v">
+      <h1 class="titre-niveau">Le programme</h1>
+      <button id="retour" class="lien">Retour</button>
+    </header>
+
+    <section class="carte">
+      <h2>Le principe</h2>
+      <p>4 séances par semaine, une zone du corps par séance. Chaque muscle travaille à fond une fois par semaine, puis se repose au moins 3 jours.</p>
+      <ul class="principes">
+        <li><b>Équilibre pousser / tirer.</b> Autant de travail pour le dos que pour les pectoraux, pour protéger les épaules et la posture.</li>
+        <li><b>Jamais deux fois de suite les mêmes muscles.</b> L'ordre Pousser, Jambes, Tirer, Abdos laisse chaque zone récupérer.</li>
+        <li><b>Surcharge progressive.</b> 6 niveaux : plus de tours, plus de répétitions, des variantes plus dures. Ton ressenti ajuste aussi le volume.</li>
+        <li><b>Repos suffisants.</b> ${niveau.seances[0].reposExo} s entre les exercices, ${niveau.seances[0].reposTour} s entre les tours, pour garder une bonne qualité de mouvement.</li>
+        <li><b>Semaine de récup.</b> Toutes les ${CYCLE_RECUP} semaines d'entraînement, une semaine plus légère. C'est là que le corps se renforce.</li>
+        <li><b>Échauffement ciblé.</b> Il prépare les articulations de la zone du jour.</li>
+        <li><b>Tempo contrôlé.</b> Descente en 2 s : plus efficace et plus sûr que d'aller vite.</li>
+      </ul>
+    </section>
+
+    ${niveau.seances.map((s, k) => `
+    <section class="carte">
+      <div class="ligne-stat centre-v"><h2>${LETTRES[k]}. ${s.nom}</h2><span class="petit">${s.tours} tours</span></div>
+      <p class="petit">Muscles : ${listeMuscles(s)}</p>
+      <ul class="liste-exos">
+        ${s.exos.map(e => `<li><span>${EXOS[e.exo].nom}</span><span>${texteQuantite(e)}</span></li>`).join('')}
+      </ul>
+    </section>`).join('')}
+
+    <section class="carte">
+      <h2>Tous les muscles, chaque semaine</h2>
+      <ul class="couverture">
+        ${parMuscle.map(([m, l]) => `<li><span>${NOMS_MUSCLES[m]}</span><span class="tag fait">${l.join(' ')}</span></li>`).join('')}
+      </ul>
+    </section>
+
+    <section class="carte">
+      <h2>Matériel</h2>
+      <p class="petit">Une chaise stable, une serviette et une porte qui ferme bien (pour le rowing : la porte doit s'ouvrir de l'autre côté). Rien d'autre.</p>
+    </section>
+
+    <section class="carte avertissement">
+      <h2>Santé</h2>
+      <p class="petit">Cette appli ne remplace pas un avis médical. En cas de douleur, de problème de santé, de blessure ou de grossesse, demande l'avis d'un médecin avant de commencer. Arrête un exercice s'il fait mal (une gêne musculaire, c'est normal ; une douleur dans une articulation, non) et utilise le bouton Changer.</p>
+    </section>
+  `;
+  document.getElementById('retour').onclick = () => history.back();
 }
 
 // ---------- Choix du niveau ----------
@@ -1054,12 +1140,20 @@ function terminerSeance() {
   bip(1040, 0.2); setTimeout(() => bip(1320, 0.4), 220);
   vibrer([200, 100, 200, 100, 400]);
   dire(gagnes.length ? `Bravo, séance terminée. Nouveau badge : ${gagnes[0].nom}.` : 'Bravo, séance terminée.');
+  afficherFin({ def, duree, gagnes, rangAvant: rangDe(xpTotal(avant)).nom, finisher: null });
+}
 
+let finisherTimer = null;
+
+function afficherFin(ctx) {
+  const { def, duree, gagnes } = ctx;
   const sem = statsSemaine(etat.historique, new Date());
   const demanderRessenti = def.type !== 'etirements';
   const derniere = etat.historique[etat.historique.length - 1];
-  const rangAvant = rangDe(xpTotal(avant)).nom;
   const rangApres = rangDe(xpTotal(etat));
+  const fin = def.type === 'programme' && def.zone ? finisherDe(def.zone, etat.niveau) : null;
+  const record = fin ? meilleurFinisher(etat.historique.slice(0, -1), fin.exo) : 0;
+
   app.className = 'seance';
   app.innerHTML = `
     <div></div>
@@ -1071,16 +1165,24 @@ function terminerSeance() {
         <span><b>+${xpSeance(derniere)}</b> XP</span>
         <span><b>${calories(derniere, poidsActuel(etat.mesures))}</b> kcal environ</span>
       </div>
-      ${rangApres.nom !== rangAvant ? `<p class="consigne accent">Nouveau rang : ${rangApres.nom}</p>` : ''}
+      ${rangApres.nom !== ctx.rangAvant ? `<p class="consigne accent">Nouveau rang : ${rangApres.nom}</p>` : ''}
       ${def.type !== 'etirements' ? `<p class="consigne">Cette semaine : ${sem.faites} / ${SEANCES_PAR_SEMAINE}</p>` : ''}
       ${peutMonter(etat) && def.type === 'programme' ? '<p class="consigne accent">Niveau terminé. Tu peux passer au suivant.</p>' : ''}
       ${gagnes.map(b => `<div class="badge obtenu nouveau">${ICONES.badge}<b>Nouveau badge : ${b.nom}</b><span class="petit">${b.desc}</span></div>`).join('')}
+      ${fin && !ctx.finisher ? `
+      <div class="carte finisher">
+        <div class="ligne-stat centre-v">
+          <span><b>Finisher : ${EXOS[fin.exo].nom}</b><br><span class="petit">1 minute à fond, en option${record ? ` &middot; record ${record}` : ''}</span></span>
+          <button id="finisher-go" class="principal moyen">Go</button>
+        </div>
+      </div>` : ''}
+      ${ctx.finisher ? `<p class="consigne ${ctx.finisher.record ? 'accent' : ''}">Finisher : ${ctx.finisher.score} ${EXOS[ctx.finisher.exo].nom.toLowerCase()}${ctx.finisher.record ? ', nouveau record' : ''}</p>` : ''}
     </div>
     ${demanderRessenti ? `
     <div class="seance-bas">
       <p class="petit centre">Effort ressenti (1 = facile, 10 = à fond)</p>
       <div class="effort">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-effort="${n}">${n}</button>`).join('')}
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-effort="${n}" class="${ctx.effort === n ? 'actif' : ''}">${n}</button>`).join('')}
       </div>
       <p class="petit centre">Et pour la prochaine fois ?</p>
       <div class="rangee">
@@ -1090,24 +1192,85 @@ function terminerSeance() {
       </div>
     </div>` : '<button id="fini" class="principal">Retour à l\'accueil</button>'}
   `;
-  const fin = () => { onglet = 'accueil'; history.back(); };
-  let effort = null;
+  const quitter = () => { onglet = 'accueil'; history.back(); };
   app.querySelectorAll('[data-effort]').forEach(b => {
     b.onclick = () => {
-      effort = Number(b.dataset.effort);
+      ctx.effort = Number(b.dataset.effort);
       app.querySelectorAll('[data-effort]').forEach(x => x.classList.toggle('actif', x === b));
     };
   });
   app.querySelectorAll('[data-ressenti]').forEach(b => {
     b.onclick = () => {
       let e = donnerRessenti(etat, b.dataset.ressenti);
-      if (effort) e = donnerEffort(e, effort);
+      if (ctx.effort) e = donnerEffort(e, ctx.effort);
       majEtat(e);
-      fin();
+      quitter();
     };
   });
   const fini = document.getElementById('fini');
-  if (fini) fini.onclick = fin;
+  if (fini) fini.onclick = quitter;
+  const go = document.getElementById('finisher-go');
+  if (go) go.onclick = () => lancerFinisher(ctx, fin, record);
+}
+
+// Finisher : 1 minute, puis on saisit le nombre de repetitions.
+function lancerFinisher(ctx, fin, record) {
+  initAudio();
+  garderEcran();
+  let compte = 0;
+  const ecran = (centre, bas) => {
+    app.className = 'seance';
+    app.innerHTML = `
+      <div class="seance-haut"><div class="ligne-stat"><span class="etiquette">Finisher</span><span class="petit">${record ? `record : ${record}` : ''}</span></div></div>
+      <div class="seance-centre">
+        <div class="dessin">${figure(fin.exo)}</div>
+        <h1 class="nom-exo">${EXOS[fin.exo].nom}</h1>
+        <p class="consigne">${fin.consigne}</p>
+        ${centre}
+      </div>
+      <div class="seance-bas">${bas}</div>`;
+  };
+  const saisie = () => {
+    ecran(`<div class="compteur">
+        <button id="f-moins" class="rond" aria-label="Moins">-</button>
+        <div class="reps">${compte}<small>répétitions</small></div>
+        <button id="f-plus" class="rond" aria-label="Plus">+</button>
+      </div>`, '<button id="f-ok" class="principal">Valider</button>');
+    document.getElementById('f-moins').onclick = () => { compte = Math.max(0, compte - 1); saisie(); };
+    document.getElementById('f-plus').onclick = () => { compte++; saisie(); };
+    document.getElementById('f-ok').onclick = () => {
+      libererEcran();
+      majEtat(enregistrerFinisher(etat, { exo: fin.exo, score: compte }));
+      ctx.finisher = { exo: fin.exo, score: compte, record: compte > record && record > 0 };
+      dire(ctx.finisher.record ? 'Nouveau record.' : 'Bien joué.');
+      afficherFin(ctx);
+    };
+  };
+  ecran('<div id="chrono" class="minuteur">60</div>', '<button id="f-go" class="principal">Départ</button><button id="f-annuler" class="lien">Pas aujourd\'hui</button>');
+  document.getElementById('f-annuler').onclick = () => { libererEcran(); afficherFin(ctx); };
+  document.getElementById('f-go').onclick = () => {
+    const depart = Date.now();
+    let dernier = null;
+    dire('Partez. Une minute.');
+    bip(1040, 0.3);
+    document.querySelector('.seance-bas').innerHTML = '<p class="petit centre">Compte tes répétitions.</p>';
+    finisherTimer = setInterval(() => {
+      const reste = Math.ceil(60 - (Date.now() - depart) / 1000);
+      const el = document.getElementById('chrono');
+      if (el) { el.textContent = Math.max(0, reste); el.classList.toggle('fin', reste <= 3); }
+      if (reste !== dernier) {
+        dernier = reste;
+        if (reste === 30) dire('30 secondes.');
+        if (reste === 10) dire('10 secondes.');
+        if (reste <= 3 && reste > 0) { dire(String(reste)); vibrer(60); }
+      }
+      if (reste <= 0) {
+        clearInterval(finisherTimer);
+        bip(1320, 0.4); vibrer([200, 100, 200]); dire('Stop. Combien ?');
+        saisie();
+      }
+    }, 200);
+  };
 }
 
 // ---------- Test de records ----------

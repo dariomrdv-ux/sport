@@ -324,3 +324,11 @@ input[type=time] {
 .pastilles button { width: 40px; height: 40px; border-radius: 50%; padding: 0; border: 3px solid transparent; }
 .pastilles button.actif { border-color: var(--texte); }
 .remplacements li { align-items: center; }
+
+/* Le programme */
+.principes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.couverture { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.couverture li { display: flex; justify-content: space-between; align-items: center; }
+.avertissement { border-color: var(--danger); }
+.finisher { width: 100%; max-width: 360px; text-align: left; border-color: var(--accent); }
+h2 .tag { vertical-align: middle; }

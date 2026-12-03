@@ -431,3 +431,33 @@ export function ajouterMesure(etat, m) {
   const propre = Object.fromEntries(Object.entries(m).filter(([, v]) => v !== null && v !== undefined && v !== ''));
   return { ...etat, mesures: [...(etat.mesures || []), propre] };
 }
+
+// ---------- Semaine de recup ----------
+
+export const CYCLE_RECUP = 6;
+
+// Toutes les 6 semaines d'entrainement, une semaine allegee.
+// ignoree : debut (ms) d'une semaine de recup que l'utilisateur a refusee.
+export function semaineRecup(historique, maintenant, ignoree = null) {
+  const cette = debutSemaine(maintenant).getTime();
+  if (ignoree === cette) return false;
+  const avant = new Set(historique.filter(compte).map(h => debutSemaine(new Date(h.date)).getTime()).filter(t => t < cette));
+  return avant.size > 0 && (avant.size + 1) % CYCLE_RECUP === 0;
+}
+
+// Un tour de moins et 20 % de volume en moins.
+export function alleger(seance) {
+  return { ...ajusterSeance(seance, -2), tours: Math.max(1, seance.tours - 1) };
+}
+
+// ---------- Finishers ----------
+
+export function enregistrerFinisher(etat, resultat) {
+  const historique = [...etat.historique];
+  if (historique.length) historique[historique.length - 1] = { ...historique[historique.length - 1], finisher: resultat };
+  return { ...etat, historique };
+}
+
+export function meilleurFinisher(historique, exo) {
+  return historique.reduce((m, h) => (h.finisher?.exo === exo ? Math.max(m, h.finisher.score) : m), 0);
+}

@@ -1,6 +1,6 @@
 // Hors ligne : reseau d'abord (pour avoir les mises a jour), cache sinon.
 // Notifications : le serveur envoie un push vide, on ecrit le texte ici.
-const CACHE = 'sport-maison-v5';
+const CACHE = 'sport-maison-v6';
 const FICHIERS = [
   './', 'index.html', 'style.css', 'app.js', 'logique.js', 'programme.js', 'stockage.js', 'notifs.js', 'figures.js', 'voix.js',
   'manifest.json', 'icone.svg', 'icone-192.png', 'icone-512.png',

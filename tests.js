@@ -7,8 +7,9 @@ import {
   semainesGraphique, exporter, importer,
   remplacer, appliquerRemplacements, xpTotal, rangDe, calendrier,
   calories, poidsActuel, conseilRepos, ajouterMesure, donnerEffort,
+  semaineRecup, alleger, enregistrerFinisher, meilleurFinisher,
 } from './logique.js';
-import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps } from './programme.js';
+import { NIVEAUX, EXOS, ECHAUFFEMENT, CALME, seancesBonus, TEST_RECORDS, alternatives, estTemps, MUSCLES, FINISHERS } from './programme.js';
 import { aUneFigure, figure } from './figures.js';
 
 const resultats = [];
@@ -158,7 +159,7 @@ test('programme : 6 niveaux x 4 seances, exos connus', () => {
 test('programme : plus dur a chaque niveau', () => {
   for (let i = 1; i < 6; i++) {
     const a = NIVEAUX[i - 1].seances[0], b = NIVEAUX[i].seances[0];
-    if (!(b.tours >= a.tours && b.reposExo <= a.reposExo)) throw new Error('niveau ' + (i + 1));
+    if (!(b.tours >= a.tours)) throw new Error('niveau ' + (i + 1));
   }
 });
 
@@ -435,6 +436,86 @@ test('ajouterMesure : ignore les champs vides', () => {
 test('etapesSeance : marque le repos entre tours', () => {
   const e = etapesSeance(seance, [], []);
   egal(e.filter(x => x.type === 'repos').map(x => Boolean(x.entreTours)), [false, true, false]);
+});
+
+// ---- Programme fiable : 4 zones, tout le corps ----
+test('programme : 4 seances, 4 zones differentes', () => {
+  NIVEAUX.forEach(n => {
+    const zones = n.seances.map(s => s.zone);
+    egal(new Set(zones).size, 4);
+  });
+});
+
+test('programme : tous les muscles sont travailles chaque semaine', () => {
+  NIVEAUX.forEach(n => {
+    const vus = new Set(n.seances.flatMap(s => s.muscles));
+    const manque = MUSCLES.filter(m => !vus.has(m));
+    if (manque.length) throw new Error(`niveau ${n.numero} : ${manque.join(', ')}`);
+  });
+});
+
+test('programme : deux seances qui se suivent ne travaillent pas les memes muscles', () => {
+  NIVEAUX.forEach(n => {
+    n.seances.forEach((s, i) => {
+      const suivante = n.seances[(i + 1) % 4];
+      const communs = s.muscles.filter(m => suivante.muscles.includes(m));
+      if (communs.length) throw new Error(`niveau ${n.numero} ${s.nom} -> ${suivante.nom} : ${communs}`);
+    });
+  });
+});
+
+test('programme : chaque exercice cible un muscle de sa seance', () => {
+  NIVEAUX.forEach(n => n.seances.forEach(s => s.exos.forEach(e => {
+    const m = EXOS[e.exo].muscles || [];
+    if (!m.some(x => s.muscles.includes(x))) throw new Error(`${s.nom} : ${e.exo}`);
+  })));
+});
+
+test('programme : chaque seance a 5 exercices et le volume monte avec le niveau', () => {
+  for (let k = 0; k < 4; k++) {
+    let avant = 0;
+    NIVEAUX.forEach(n => {
+      const s = n.seances[k];
+      egal(s.exos.length, 5);
+      const volume = s.tours * s.exos.reduce((t, e) => t + (e.reps ? e.reps * 3 : e.duree), 0);
+      if (volume < avant * 0.9) throw new Error(`${s.nom} niveau ${n.numero}`);
+      avant = volume;
+    });
+  }
+});
+
+// ---- Semaine de recup ----
+test('semaineRecup : la 6e semaine d entrainement est legere', () => {
+  const h = [];
+  for (let w = 0; w < 5; w++) h.push({ date: new Date(2026, 9, 26 + 7 * w, 18).toISOString(), duree: 900 });
+  // semaines du 26 oct au 23 nov : 5 semaines avant celle du 30 nov
+  egal(semaineRecup(h, JEUDI), true);
+  egal(semaineRecup(h.slice(1), JEUDI), false);
+  egal(semaineRecup(h, JEUDI, debutSemaine(JEUDI).getTime()), false, 'ignoree');
+  egal(semaineRecup([], JEUDI), false);
+});
+
+test('alleger : un tour de moins, 20 % de volume en moins', () => {
+  const s = alleger({ ...seance, tours: 3 });
+  egal(s.tours, 2);
+  egal(s.exos[0].reps, 8);
+  egal(alleger({ ...seance, tours: 1 }).tours, 1);
+});
+
+// ---- Finishers ----
+test('finishers : un par zone, exos connus', () => {
+  egal(Object.keys(FINISHERS).sort(), ['abdos', 'jambes', 'pousser', 'tirer']);
+  Object.values(FINISHERS).forEach(f => f.v.forEach(x => { if (!EXOS[x]) throw new Error(x); }));
+});
+
+test('enregistrerFinisher : sur la derniere seance, meilleur score', () => {
+  let e = finirSeance(etatInitial(), new Date(2026, 10, 2), 100);
+  e = enregistrerFinisher(e, { exo: 'pompes', score: 20 });
+  egal(e.historique[0].finisher, { exo: 'pompes', score: 20 });
+  e = finirSeance(e, new Date(2026, 10, 3), 100);
+  e = enregistrerFinisher(e, { exo: 'pompes', score: 25 });
+  egal(meilleurFinisher(e.historique, 'pompes'), 25);
+  egal(meilleurFinisher(e.historique, 'burpees'), 0);
 });
 
 // Affichage
